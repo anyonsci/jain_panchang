@@ -570,10 +570,21 @@ fun DailyDetailsSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface
     ) {
+        DailyDetailsContent(
+            dayDetails = dayDetails,
+            modifier = Modifier.navigationBarsPadding()
+        )
+    }
+}
+
+@Composable
+internal fun DailyDetailsContent(
+    dayDetails: DayDetails,
+    modifier: Modifier = Modifier
+) {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 8.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -703,7 +714,6 @@ fun DailyDetailsSheet(
 
             Spacer(modifier = Modifier.height(30.dp))
         }
-    }
 }
 
 @Composable

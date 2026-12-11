@@ -2,7 +2,13 @@
 
 An Android application and home-screen widget built with Jetpack Compose, Material 3, and Glance AppWidget to compute daily Jain Panchang details, including Jain Tithi, Vikram Samvat year, sunrise/sunset times, Navkarshi/Porshi/Sadh Porshi, and day/night Choghadiya slots.
 
-![Jain Panchang Screenshot](screenshot.png)
+## Screenshots
+
+| Home-Screen Widget | Monthly Calendar | Daily Details & Choghadiya |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/widget.png" alt="Jain Panchang Home-Screen Widget" width="240" /> | <img src="docs/screenshots/calendar.png" alt="Jain Panchang Monthly Calendar" width="240" /> | <img src="docs/screenshots/details.png" alt="Jain Panchang Daily Details and Choghadiya" width="240" /> |
+
+*(Screenshots in `docs/screenshots/` are automatically refreshed via Roborazzi + Robolectric whenever a new release is cut.)*
 
 ## Download
 
@@ -34,6 +40,9 @@ Debug builds and tests use the standard local Android debug keystore and do not 
 
 # Run local unit tests
 ./gradlew testDebugUnitTest
+
+# Generate / update README screenshots via Roborazzi + Robolectric
+./gradlew recordRoborazziDebug
 
 # Run instrumented UI tests (requires connected device or emulator)
 ./gradlew connectedDebugAndroidTest
@@ -73,10 +82,11 @@ To override the version locally (defaults are `versionCode = 1`, `versionName = 
 `.github/workflows/release-apk.yml` is triggered manually via **Actions → Build and Release APK → Run workflow** (`workflow_dispatch`) whenever you are ready to cut a release:
 
 1. Sets up JDK 17 and Gradle.
-2. Computes `VERSION_NAME` (`YYYY.MM.DD` UTC) and `VERSION_CODE` (`YYYYMMDDHH` UTC).
-3. Decodes `RELEASE_KEYSTORE_BASE64` into `release.keystore`.
-4. Runs `./gradlew assembleRelease` using `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`.
-5. Force-updates tag `v<YYYY.MM.DD>` and publishes `jain-panchang-<YYYY.MM.DD>.apk` as the **Latest** GitHub Release.
+2. Runs `./gradlew recordRoborazziDebug` (Roborazzi + Robolectric) to refresh `docs/screenshots/*.png` and commits any changes back to `main`.
+3. Computes `VERSION_NAME` (`YYYY.MM.DD` UTC) and `VERSION_CODE` (`YYYYMMDDHH` UTC).
+4. Decodes `RELEASE_KEYSTORE_BASE64` into `release.keystore`.
+5. Runs `./gradlew assembleRelease` using `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`.
+6. Force-updates tag `v<YYYY.MM.DD>` and publishes `jain-panchang-<YYYY.MM.DD>.apk` as the **Latest** GitHub Release.
 
 ### Required GitHub Actions Secrets
 

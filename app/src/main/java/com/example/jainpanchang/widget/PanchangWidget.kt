@@ -54,7 +54,7 @@ import java.time.format.DateTimeFormatter
 
 private val WidgetDividerColor = Color(0x3394A3B8)
 
-private data class WidgetSnapshot(
+internal data class WidgetSnapshot(
     val result: PanchangResult,
     val cityName: String,
     val isHighlighted: Boolean,
@@ -134,7 +134,7 @@ private fun widgetErrorSnapshot(
 )
 
 @Composable
-private fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
+internal fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
     val size = LocalSize.current
     val result = snapshot.result
     val tithiDisplay = run {

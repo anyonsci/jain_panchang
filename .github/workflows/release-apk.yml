@@ -27,6 +27,21 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Record screenshots (Roborazzi + Robolectric)
+        run: |
+          chmod +x gradlew
+          ./gradlew recordRoborazziDebug --no-daemon
+
+      - name: Commit updated screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/
+          if ! git diff --cached --quiet; then
+            git commit -m "Update screenshots for $(date -u +%Y.%m.%d) release"
+            git push origin HEAD:main
+          fi
+
       - name: Compute date-based version
         run: |
           echo "VERSION_NAME=$(date -u +%Y.%m.%d)" >> "$GITHUB_ENV"
@@ -54,7 +69,6 @@ jobs:
               exit 1
             fi
           done
-          chmod +x gradlew
           ./gradlew assembleRelease \
             -PversionCode="$VERSION_CODE" \
             -PversionName="$VERSION_NAME" \
@@ -65,8 +79,6 @@ jobs:
 
       - name: Update release tag
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -f "v${VERSION_NAME}"
           git push origin "v${VERSION_NAME}" --force
 

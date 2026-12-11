@@ -23,6 +23,9 @@ Guidance for coding agents working in `jain_panchang`.
 # Unit tests
 ./gradlew testDebugUnitTest
 
+# Record / update screenshots in docs/screenshots/ (Roborazzi + Robolectric)
+./gradlew recordRoborazziDebug
+
 # Instrumented tests (requires emulator or device)
 ./gradlew connectedDebugAndroidTest
 
@@ -40,7 +43,7 @@ Guidance for coding agents working in `jain_panchang`.
   - `ui/` & `ui/main/` — `MainScreen.kt`, `MainScreenViewModel.kt`, `PanchangViewModel.kt`.
   - `widget/` — `PanchangWidget.kt`, `PanchangWidgetReceiver.kt`, `PanchangWidgetRefreshReceiver.kt`, `PanchangWidgetScheduler.kt`.
   - `theme/` — `Color.kt`, `Theme.kt`, `Type.kt`.
-- `app/src/test/java/com/example/jainpanchang/` — JUnit4 + `kotlinx-coroutines-test` unit tests.
+- `app/src/test/java/com/example/jainpanchang/` — JUnit4 + `kotlinx-coroutines-test` unit tests, plus Roborazzi + Robolectric screenshot tests (`MainScreenScreenshotTest`, `PanchangWidgetScreenshotTest`) writing to `docs/screenshots/`.
 - `app/src/androidTest/java/com/example/jainpanchang/` — Compose UI tests.
 - `.github/workflows/release-apk.yml` — Manual (`workflow_dispatch`) workflow that builds the signed release APK and publishes it to GitHub Releases.
 
