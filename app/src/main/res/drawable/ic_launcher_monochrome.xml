@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Binder tabs -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M41,30.5A2,2 0 0 1 45,30.5V36.5A2,2 0 0 1 41,36.5Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M63,30.5A2,2 0 0 1 67,30.5V36.5A2,2 0 0 1 63,36.5Z" />
+
+    <!-- Calendar frame with cutout inner body -->
+    <path
+        android:fillColor="#FF000000"
+        android:fillType="evenOdd"
+        android:pathData="M40.5,33H67.5A8.5,8.5 0 0 1 76,41.5V69.5A8.5,8.5 0 0 1 67.5,78H40.5A8.5,8.5 0 0 1 32,69.5V41.5A8.5,8.5 0 0 1 40.5,33ZM40.5,45.5H67.5A5,5 0 0 1 72.5,50.5V69.5A5,5 0 0 1 67.5,74.5H40.5A5,5 0 0 1 35.5,69.5V50.5A5,5 0 0 1 40.5,45.5Z" />
+
+    <!-- Sun orb -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M46.8,59A7.2,7.2 0 1 0 61.2,59A7.2,7.2 0 1 0 46.8,59Z" />
+
+    <!-- Crescent moon -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M41.702,55.005A13.2,13.2 0 1 0 66.298,55.005A12.3,12.3 0 0 1 41.702,55.005Z" />
+</vector>

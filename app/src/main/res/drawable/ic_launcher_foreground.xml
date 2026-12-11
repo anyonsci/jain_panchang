@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Calendar card body -->
+    <path
+        android:fillColor="#FFFDF8EB"
+        android:pathData="M40.5,33H67.5A8.5,8.5 0 0 1 76,41.5V69.5A8.5,8.5 0 0 1 67.5,78H40.5A8.5,8.5 0 0 1 32,69.5V41.5A8.5,8.5 0 0 1 40.5,33Z" />
+
+    <!-- Saffron header band -->
+    <path android:pathData="M40.5,33H67.5A8.5,8.5 0 0 1 76,41.5V45.5H32V41.5A8.5,8.5 0 0 1 40.5,33Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="45.5"
+                android:startX="54"
+                android:startY="33"
+                android:type="linear">
+                <item
+                    android:color="#FFF59E0B"
+                    android:offset="0" />
+                <item
+                    android:color="#FFD97706"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Recessed binder rings -->
+    <path
+        android:fillColor="#FF92400E"
+        android:pathData="M39.8,38A3.2,2.5 0 1 0 46.2,38A3.2,2.5 0 1 0 39.8,38Z" />
+    <path
+        android:fillColor="#FF92400E"
+        android:pathData="M61.8,38A3.2,2.5 0 1 0 68.2,38A3.2,2.5 0 1 0 61.8,38Z" />
+
+    <!-- Binder tabs -->
+    <path
+        android:fillColor="#FFFDF8EB"
+        android:pathData="M41,30.5A2,2 0 0 1 45,30.5V36.5A2,2 0 0 1 41,36.5Z" />
+    <path
+        android:fillColor="#FFFDF8EB"
+        android:pathData="M63,30.5A2,2 0 0 1 67,30.5V36.5A2,2 0 0 1 63,36.5Z" />
+
+    <!-- Rising sun orb -->
+    <path android:pathData="M46.5,59A7.5,7.5 0 1 0 61.5,59A7.5,7.5 0 1 0 46.5,59Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="66.5"
+                android:startX="54"
+                android:startY="51.5"
+                android:type="linear">
+                <item
+                    android:color="#FFF59E0B"
+                    android:offset="0" />
+                <item
+                    android:color="#FFD97706"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crescent moon -->
+    <path
+        android:fillColor="#FF1E1B4B"
+        android:pathData="M41.401,54.951A13.5,13.5 0 1 0 66.599,54.951A12.6,12.6 0 0 1 41.401,54.951Z" />
+</vector>

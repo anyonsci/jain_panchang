@@ -1,0 +1,107 @@
+# Jain Panchang
+
+An Android application and home-screen widget built with Jetpack Compose, Material 3, and Glance AppWidget to compute daily Jain Panchang details, including Jain Tithi, Vikram Samvat year, sunrise/sunset times, Navkarshi/Porshi/Sadh Porshi, and day/night Choghadiya slots.
+
+![Jain Panchang Screenshot](screenshot.png)
+
+## Download
+
+Signed release APKs are built on demand via GitHub Actions and published to **GitHub Releases**:
+
+- **Latest Release:** https://github.com/anyonsci/jain_panchang/releases/latest
+
+Releases use date-based versioning (UTC):
+- `versionName`: `YYYY.MM.DD` (e.g., `2026.12.11`)
+- `versionCode`: `YYYYMMDDHH` (e.g., `2026121105`)
+
+## Tech Stack & Requirements
+
+- **Package / App ID:** `com.example.jainpanchang`
+- **SDK:** `minSdk = 24`, `compileSdk = 36`, `targetSdk = 36`
+- **Language / Build:** Kotlin `2.3.20`, Android Gradle Plugin `9.2.1`, Gradle `9.4.1`
+- **Java:** JDK 17 (`jvmToolchain(17)`) for compilation; Gradle daemon toolchain configured for JetBrains JDK 21 in `gradle/gradle-daemon-jvm.properties`
+- **Key Libraries:** Jetpack Compose (Material 3), Navigation 3, Jetpack Glance AppWidget, DataStore Preferences, `commons-suncalc`
+
+## Local Development & Testing
+
+### Debug Builds & Unit Tests (No Signing Secrets Needed)
+
+Debug builds and tests use the standard local Android debug keystore and do not require any release secrets:
+
+```bash
+# Build debug APK
+./gradlew assembleDebug
+
+# Run local unit tests
+./gradlew testDebugUnitTest
+
+# Run instrumented UI tests (requires connected device or emulator)
+./gradlew connectedDebugAndroidTest
+```
+
+### Local Release Builds
+
+Release signing is configured in `app/build.gradle.kts` without hardcoded passwords. It expects:
+- Keystore file at `release.keystore` in the repository root (`../release.keystore` relative to `app/`)
+- Signing credentials via environment variables (`RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`) or Gradle properties (`releaseStorePassword`, `releaseKeyAlias`, `releaseKeyPassword`)
+
+> **Important:** GitHub Actions Secrets are **write-only**—you cannot view or download them back from GitHub after saving. Keep an offline backup (such as in a password manager or encrypted drive) of `release.keystore` and `local.properties` so you can still sign updates or migrate machines.
+
+If your gitignored `local.properties` contains `releaseStorePassword`, `releaseKeyAlias`, and `releaseKeyPassword`, you can build a signed release APK locally with:
+
+```bash
+set -a; source local.properties; set +a
+./gradlew assembleRelease \
+  -PreleaseStorePassword="$releaseStorePassword" \
+  -PreleaseKeyAlias="$releaseKeyAlias" \
+  -PreleaseKeyPassword="$releaseKeyPassword"
+```
+
+Alternatively, place `releaseStorePassword`, `releaseKeyAlias`, and `releaseKeyPassword` in `~/.gradle/gradle.properties` on your development machine.
+
+To override the version locally (defaults are `versionCode = 1`, `versionName = "1.0"`):
+
+```bash
+./gradlew assembleRelease \
+  -PversionCode="$(date -u +%Y%m%d%H)" \
+  -PversionName="$(date -u +%Y.%m.%d)" \
+  ...
+```
+
+## Automated Releases (GitHub Actions)
+
+`.github/workflows/release-apk.yml` is triggered manually via **Actions → Build and Release APK → Run workflow** (`workflow_dispatch`) whenever you are ready to cut a release:
+
+1. Sets up JDK 17 and Gradle.
+2. Computes `VERSION_NAME` (`YYYY.MM.DD` UTC) and `VERSION_CODE` (`YYYYMMDDHH` UTC).
+3. Decodes `RELEASE_KEYSTORE_BASE64` into `release.keystore`.
+4. Runs `./gradlew assembleRelease` using `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`.
+5. Force-updates tag `v<YYYY.MM.DD>` and publishes `jain-panchang-<YYYY.MM.DD>.apk` as the **Latest** GitHub Release.
+
+### Required GitHub Actions Secrets
+
+Set these under **Settings → Secrets and variables → Actions**:
+
+| Secret | Description |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | Base64-encoded contents of `release.keystore` (`base64 -w 0 release.keystore`) |
+| `RELEASE_STORE_PASSWORD` | Keystore password |
+| `RELEASE_KEY_ALIAS` | Key alias inside `release.keystore` |
+| `RELEASE_KEY_PASSWORD` | Key password |
+
+Never commit `release.keystore`, `local.properties`, `*.jks`, `*.p12`, `*.pem`, `*.key`, or `.env*` files—all of these are ignored by `.gitignore`.
+
+## Migrating Off GitHub
+
+`app/build.gradle.kts` relies only on standard environment variables/Gradle properties and a local keystore path—nothing in the build depends on GitHub. To move to another CI provider (GitLab CI, Bitbucket Pipelines, Jenkins, or a self-hosted runner):
+
+1. Store your backed-up `release.keystore` (or its base64 string) and the three credential values from `local.properties` (`releaseStorePassword`, `releaseKeyAlias`, `releaseKeyPassword`) in the new provider's masked/protected CI variables.
+2. In your CI job, decode `release.keystore` into the repository root, export `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`, and run:
+   ```bash
+   chmod +x gradlew
+   ./gradlew assembleRelease \
+     -PversionCode="$(date -u +%Y%m%d%H)" \
+     -PversionName="$(date -u +%Y.%m.%d)" \
+     --no-daemon
+   ```
+3. Publish `app/build/outputs/apk/release/app-release.apk` using that platform's release/artifact mechanism.
