@@ -94,6 +94,12 @@ object PanchangCalculator {
         java.time.DayOfWeek.SATURDAY to listOf(ChoghadiyaType.LABH, ChoghadiyaType.AMRIT, ChoghadiyaType.KAAL, ChoghadiyaType.SHUBH, ChoghadiyaType.ROG, ChoghadiyaType.UDVEG, ChoghadiyaType.CHAR, ChoghadiyaType.LABH)
     )
 
+    fun zoneId(timezone: String): ZoneId = try {
+        ZoneId.of(timezone)
+    } catch (_: Exception) {
+        ZoneId.of("Asia/Kolkata")
+    }
+
     fun isHighlightedTithi(jainTithi: String): Boolean {
         val parts = jainTithi.split(" ")
         if (parts.size >= 3) {
@@ -113,11 +119,7 @@ object PanchangCalculator {
         timezone: String,
         nowOverride: ZonedDateTime? = null
     ): DayDetails {
-        val zoneId = try {
-            ZoneId.of(timezone)
-        } catch (e: Exception) {
-            ZoneId.of("Asia/Kolkata")
-        }
+        val zoneId = zoneId(timezone)
         val now = (nowOverride ?: ZonedDateTime.now(zoneId)).withZoneSameInstant(zoneId)
 
         val key = "${date}_${latitude}_${longitude}_${timezone}"
@@ -229,11 +231,7 @@ object PanchangCalculator {
             resultCache[key]?.let { return it }
         }
 
-        val zoneId = try {
-            ZoneId.of(timezone)
-        } catch (e: Exception) {
-            ZoneId.of("Asia/Kolkata")
-        }
+        val zoneId = zoneId(timezone)
 
         // 1. Calculate Sunrise and Sunset times using commons-suncalc
         val sunTimes = try {

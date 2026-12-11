@@ -39,7 +39,7 @@ Guidance for coding agents working in `jain_panchang`.
 - `app/proguard-rules.pro` — Keeps `@kotlinx.serialization.Serializable`, `com.example.jainpanchang.widget.**`, and `com.example.jainpanchang.data.**` for minified release builds. Preserve keep rules when adding serialized types or widget/data classes.
 - `app/src/main/java/com/example/jainpanchang/`:
   - `MainActivity.kt`, `Navigation.kt`, `NavigationKeys.kt` — Entry point and Navigation 3 setup.
-  - `data/` — `PanchangCalculator.kt`, `PanchangMonthCache.kt`, `PanchangCacheStore.kt`, `LocationStore.kt`, `DataRepository.kt`, `GridDates.kt`.
+  - `data/` — `PanchangCalculator.kt`, `LocationStore.kt`, `DataRepository.kt`, `GridDates.kt`.
   - `ui/` & `ui/main/` — `MainScreen.kt`, `MainScreenViewModel.kt`, `PanchangViewModel.kt`.
   - `widget/` — `PanchangWidget.kt`, `PanchangWidgetReceiver.kt`, `PanchangWidgetRefreshReceiver.kt`, `PanchangWidgetScheduler.kt`.
   - `theme/` — `Color.kt`, `Theme.kt`, `Type.kt`.

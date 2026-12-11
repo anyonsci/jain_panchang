@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -81,10 +80,9 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
                     _currentLocation.value = location
                     syncTodayForLocation(location, initialSync = !hasInitializedDateFromLocation)
                     hasInitializedDateFromLocation = true
-                    PanchangCacheStore.ensureCurrentMonth(context, location)
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    Log.e(TAG, "Failed to load location or warm panchang cache", e)
+                    Log.e(TAG, "Failed to load location", e)
                 }
             }
         }
@@ -109,7 +107,7 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         currentLocation.filterNotNull(),
         _detailsRefreshTick
     ) { date, location, _ ->
-        val zoneId = PanchangCacheStore.zoneId(location)
+        val zoneId = PanchangCalculator.zoneId(location.timezone)
         val nowOverride = nowProvider?.invoke(zoneId)
         PanchangCalculator.calculateDayDetails(
             date = date,
@@ -142,11 +140,7 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     locationStore.saveLocation(location)
                 }
-                
-                // ensureCurrentMonth will check the existing cache and rebuild it 
-                // because the location won't match the new one.
-                PanchangCacheStore.ensureCurrentMonth(appContext, location)
-                
+
                 // Update the widget directly.
                 runCatching { PanchangWidgetUpdater.updateAll(appContext, locationOverride = location) }
                     .onFailure { Log.e(TAG, "Failed to update widget after location change", it) }
@@ -195,7 +189,7 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
 
     private fun resolveToday(location: UserLocation): LocalDate {
         fixedToday?.let { return it }
-        val zoneId = PanchangCacheStore.zoneId(location)
+        val zoneId = PanchangCalculator.zoneId(location.timezone)
         return nowProvider?.invoke(zoneId)?.toLocalDate() ?: LocalDate.now(zoneId)
     }
 
@@ -231,16 +225,6 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         location: UserLocation,
         today: LocalDate = resolveToday(location)
     ): List<CalendarDay> {
-        val currentYearMonth = PanchangCacheStore.currentYearMonth(location)
-
-        if (YearMonth.from(monthDate) == currentYearMonth) {
-            PanchangCacheStore.getLoaded()?.let { cache ->
-                if (cache.isValidFor(location, currentYearMonth)) {
-                    return calendarDaysFromCache(monthDate, today, location, cache)
-                }
-            }
-        }
-
         val gridDates = GridDates.gridDatesForMonth(monthDate.withDayOfMonth(1))
         return gridDates.map { date ->
             val panchang = PanchangCalculator.calculate(
@@ -248,31 +232,7 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
                 latitude = location.latitude,
                 longitude = location.longitude,
                 timezone = location.timezone,
-            )
-            val tithi = panchang.jainTithi
-            CalendarDay(
-                date = date,
-                isCurrentMonth = date.month == monthDate.month && date.year == monthDate.year,
-                isToday = date == today,
-                tithiString = tithi,
-                isHighlightedTithi = PanchangCalculator.isHighlightedTithi(tithi),
-            )
-        }
-    }
-
-    private fun calendarDaysFromCache(
-        monthDate: LocalDate,
-        today: LocalDate,
-        location: UserLocation,
-        cache: CachedMonth,
-    ): List<CalendarDay> {
-        val gridDates = GridDates.gridDatesForMonth(monthDate.withDayOfMonth(1))
-        return gridDates.map { date ->
-            val panchang = cache.days[date] ?: PanchangCalculator.calculate(
-                date = date,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                timezone = location.timezone,
+                useCache = true,
             )
             val tithi = panchang.jainTithi
             CalendarDay(

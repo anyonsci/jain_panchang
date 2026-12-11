@@ -20,6 +20,11 @@ data class UserLocation(
     val timezone: String
 )
 
+fun locationsMatch(a: UserLocation, b: UserLocation): Boolean =
+    kotlin.math.abs(a.latitude - b.latitude) < 0.0001 &&
+        kotlin.math.abs(a.longitude - b.longitude) < 0.0001 &&
+        a.timezone == b.timezone
+
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     name = "location_settings",
     corruptionHandler = ReplaceFileCorruptionHandler(

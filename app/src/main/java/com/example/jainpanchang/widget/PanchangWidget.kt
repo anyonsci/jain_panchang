@@ -43,7 +43,6 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.jainpanchang.MainActivity
 import com.example.jainpanchang.data.LocationStore
-import com.example.jainpanchang.data.PanchangCacheStore
 import com.example.jainpanchang.data.PanchangCalculator
 import com.example.jainpanchang.data.PanchangResult
 import com.example.jainpanchang.data.UserLocation
@@ -107,7 +106,6 @@ object PanchangWidgetUpdater {
         return try {
             withTimeout(LOAD_TIMEOUT_MS) {
                 withContext(Dispatchers.IO) {
-                    PanchangCacheStore.clearMemoryCache()
                     loadSnapshot(context, locationOverride)
                 }
             }
@@ -121,16 +119,13 @@ object PanchangWidgetUpdater {
         context: Context,
         locationOverride: UserLocation? = null,
     ): WidgetSnapshot {
-        val (location, result) = PanchangCacheStore.getTodayWithLocation(context, locationOverride) ?: run {
-            val loc = locationOverride ?: WidgetLocationCache.resolve(context)
-            val res = PanchangCalculator.calculate(
-                date = LocalDate.now(PanchangCacheStore.zoneId(loc)),
-                latitude = loc.latitude,
-                longitude = loc.longitude,
-                timezone = loc.timezone,
-            )
-            loc to res
-        }
+        val location = locationOverride ?: WidgetLocationCache.resolve(context)
+        val result = PanchangCalculator.calculate(
+            date = LocalDate.now(PanchangCalculator.zoneId(location.timezone)),
+            latitude = location.latitude,
+            longitude = location.longitude,
+            timezone = location.timezone,
+        )
 
         return WidgetSnapshot(
             result = result,
@@ -405,9 +400,7 @@ class RefreshActionCallback : ActionCallback {
     ) {
         Log.d("RefreshActionCallback", "Manual refresh triggered via widget button")
         withContext(Dispatchers.IO) {
-            PanchangCacheStore.invalidate(context)
             val location = WidgetLocationCache.resolve(context)
-            PanchangCacheStore.ensureCurrentMonth(context, location)
             PanchangWidgetUpdater.updateAll(context, locationOverride = location)
         }
     }

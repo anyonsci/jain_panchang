@@ -110,6 +110,12 @@ class PanchangCalculatorTest {
         assertEquals(0, nightDetails.dayChoghadiyas.count { it.isCurrent })
         assertEquals(1, nightDetails.nightChoghadiyas.count { it.isCurrent })
     }
+
+    @Test
+    fun zoneId_validatesOrFallsBackToKolkata() {
+        assertEquals(ZoneId.of("Asia/Kolkata"), PanchangCalculator.zoneId("Invalid/Zone"))
+        assertEquals(ZoneId.of("America/New_York"), PanchangCalculator.zoneId("America/New_York"))
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
