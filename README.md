@@ -14,6 +14,40 @@ An Android application and home-screen widget built with Jetpack Compose, Materi
 
 *(Screenshots in `docs/screenshots/` are rendered deterministically for **9 June 2024, 2:30 PM IST (Mumbai)** via Roborazzi + Robolectric and only committed during releases when the UI changes.)*
 
+### Month Tithi Graph
+
+![Jain Panchang Month Tithi Graph](docs/screenshots/month_graph.png)
+
+*(The month tithi graph screenshot is generated automatically for the current month in Mumbai (`Asia/Kolkata`, Geocentric) by [`.github/workflows/month-graph-screenshot.yml`](.github/workflows/month-graph-screenshot.yml).)*
+
+#### How to Read the Month Tithi Graph
+
+- **Y-Axis (30 Tithi Bands):** Ordered bottom-to-top from **Sud 1** to **Sud 15** (warm saffron/amber bands, elongation $0^\circ\text{–}180^\circ$) to **Vad 1** to **Vad 15** (cool slate/indigo-blue bands, elongation $180^\circ\text{–}360^\circ$), separated by a heavier boundary line at $y = 15$ ($180^\circ$).
+- **X-Axis (Local Time):** Spans `00:00` on the 1st of the selected month through `23:59` on the last day in the selected location's timezone (major ticks every day at `00:00`, minor ticks at `06:00`, `12:00`, and `18:00`, with the timezone short label shown in the bottom-left corner).
+- **Elongation Curve & Hourly Dots:** Plots continuous tithi value $y = E / 12^\circ \in [0, 30)$ sampled every 10 minutes, with circular dots on top-of-hour samples. At the $360^\circ \to 0^\circ$ New Moon wrap (when consecutive samples drop by more than 15 tithi units), the curve breaks cleanly instead of drawing a vertical connector.
+- **Sunrise Lines:** Vertical dotted lines mark local sunrise on each calendar day.
+- **Interactive Controls:** Supports horizontal scrolling with a pinned Y-axis column, 2-finger pinch-to-zoom plus compact `−` / `Fit` / `+` controls, a month/year picker, location selector, and lists of exact **Tithi Transitions** (formatted to the second in the location's timezone) and daily **Udaya Tithis**.
+
+#### Astronomical Model & Conventions
+
+- **Geocentric (Default) vs. Topocentric Mode:**
+  - **Geocentric** (default) evaluates apparent lunar-solar elongation from Earth's center, matching standard published almanacs and Panjika tables independent of observer altitude/parallax.
+  - **Topocentric** applies diurnal parallax using WGS84 equatorial radius and observer coordinates (`GeoLocation`), producing measurable shifts (typically > 1 minute in transition times compared to Geocentric).
+- **Sunrise & Udaya Tithi (`sunriseTithi`):**
+  - Sunrise is computed iteratively with the standard **`-0.833 deg`** solar center altitude convention (accounting for atmospheric refraction and solar semi-diameter; returning `null` during polar day/night with a local solar noon fallback).
+  - `TithiAstronomy.sunriseTithi` evaluates the prevailing tithi at local sunrise (Udaya Tithi) for any calendar date and location.
+
+#### Accuracy Verification & Known Unverified Scope
+
+- **Verified Checks (Unit Tests):**
+  - **Meeus Benchmarks:** `TithiAstronomyTest` verifies Julian Day round-trips, GMST/GAST (**Meeus Example 12.a**), IAU 1980 63-term nutation & obliquity (**Meeus Example 22.a**), and ELP2000-82 truncated lunar position (**Meeus Example 47.a**).
+  - **NASA JPL Horizons DE441:** Verified against 6 reference epochs (2024-06-09 09:00 UT, 2026-06-01 00:00 UT, 2026-06-15 00:00 UT, 2026-06-30 00:00 UT, 2026-12-11 06:00 UT Geocentric, and 2026-12-11 06:00 UT Topocentric Mumbai) within `< 0.005°` Moon longitude/latitude and `< 0.008°` Sun longitude and spherical elongation (`S-O-T`).
+  - **DrikPanchang Cross-Check (2026-12-11):** Mumbai and Bengaluru sunrise verified within 2 minutes in `TithiAstronomyTest`; Bengaluru sunrise/sunset (within 1 minute) and full 7-day day/night Choghadiya sequences (6–12 Dec 2026) verified in `PanchangCalculatorTest`.
+- **Unverified Scope:**
+  - High-elevation (`> 0 m`) topocentric observer sites (UI passes `elevationMeters = 0.0`).
+  - Historical $\Delta T$ epochs outside 1987–2026.
+  - Direct cross-checks against printed *Astronomical Almanac* tables.
+
 ## Download
 
 Signed release APKs are built on demand via GitHub Actions and published to **GitHub Releases**:
@@ -82,6 +116,16 @@ To override the version locally (defaults are `versionCode = 1`, `versionName = 
 ```
 
 ## Automated Releases (GitHub Actions)
+
+### Month Tithi Graph Screenshot Workflow
+
+`.github/workflows/month-graph-screenshot.yml` runs automatically on every `push` to `main` (and via manual `workflow_dispatch`) to keep `docs/screenshots/month_graph.png` up to date for the current month:
+
+1. Checks out the repository and sets up JDK 17 and Gradle.
+2. Runs `./gradlew recordRoborazziDebug --tests "com.example.jainpanchang.ui.graph.MonthGraphScreenshotTest" --no-daemon`.
+3. Commits and pushes `docs/screenshots/month_graph.png` back to `main` with `[skip ci]` (guarded against bot/commit loops).
+
+### Release APK Workflow
 
 `.github/workflows/release-apk.yml` is triggered manually via **Actions → Build and Release APK → Run workflow** (`workflow_dispatch`) whenever you are ready to cut a release:
 

@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
+import com.example.jainpanchang.MonthGraph
 import com.example.jainpanchang.data.UserLocation
 import com.example.jainpanchang.data.DayDetails
 import com.example.jainpanchang.theme.DeepSpiritualBlue
@@ -290,6 +291,24 @@ fun MainScreen(
                     ) {
                         CircularProgressIndicator(color = SaffronGold)
                     }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Button(
+                    onClick = { onItemClick(MonthGraph) },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SaffronGold,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Show graph",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 14.sp
+                    )
                 }
             }
 
