@@ -1,4 +1,8 @@
-# Jain Panchang
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" alt="Jain Panchang Logo" width="96" />
+</p>
+
+<h1 align="center">Jain Panchang</h1>
 
 An Android application and home-screen widget built with Jetpack Compose, Material 3, and Glance AppWidget to compute daily Jain Panchang details, including Jain Tithi, Vikram Samvat year, sunrise/sunset times, Navkarshi/Porshi/Sadh Porshi, and day/night Choghadiya slots.
 
