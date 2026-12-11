@@ -11,11 +11,17 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.datastore.preferences.core.edit
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.jainpanchang.R
+import com.example.jainpanchang.data.LocationStore
+import com.example.jainpanchang.data.UserLocation
+import com.example.jainpanchang.data.dataStore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -24,6 +30,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.io.File
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [35])
@@ -36,6 +46,9 @@ class PanchangWidgetTest {
     fun setup() {
         context = ApplicationProvider.getApplicationContext()
         appWidgetManager = AppWidgetManager.getInstance(context)
+        runBlocking {
+            context.dataStore.edit { it.clear() }
+        }
     }
 
     @Test
@@ -75,6 +88,47 @@ class PanchangWidgetTest {
         assertNotNull(updatedView)
         assertTrue(updatedView !== initialView)
         assertTrue(collectTexts(updatedView).any { it.contains("Mumbai") })
+    }
+
+    @Test
+    fun updateIds_rendersSavedDelhiImmediatelyIgnoringLegacyMonthCacheFile() {
+        val shadowWidgetManager = Shadows.shadowOf(appWidgetManager)
+        val widgetId = shadowWidgetManager.createWidget(PanchangWidgetReceiver::class.java, R.layout.widget_loading)
+        File(context.filesDir, "panchang_month.cache").writeText("legacy-mumbai-cache")
+
+        runBlocking {
+            LocationStore(context).saveLocation(
+                UserLocation("Delhi", 28.6139, 77.2090, "Asia/Kolkata")
+            )
+            PanchangWidgetUpdater.updateIds(context, intArrayOf(widgetId))
+        }
+
+        val updatedView = shadowWidgetManager.getViewFor(widgetId)
+        assertNotNull(updatedView)
+        val texts = collectTexts(updatedView)
+        assertTrue(texts.any { it.contains("Delhi") })
+        assertFalse(texts.any { it.contains("Mumbai") })
+    }
+
+    @Test
+    fun loadSnapshotWithTimeout_computesValidSnapshotForSavedCustomLocationTimezone() {
+        val newYork = UserLocation("New York", 40.7128, -74.0060, "America/New_York")
+
+        val snapshot = runBlocking {
+            LocationStore(context).saveCustomLocation(newYork)
+            PanchangWidgetUpdater.loadSnapshotWithTimeout(context)
+        }
+
+        val expectedDate = LocalDate.now(ZoneId.of("America/New_York"))
+            .format(DateTimeFormatter.ofPattern("d MMM yyyy"))
+
+        assertFalse(snapshot.failed)
+        assertEquals("New York", snapshot.cityName)
+        assertEquals(expectedDate, snapshot.result.dateString)
+        assertTrue(snapshot.result.jainTithi.isNotBlank())
+        assertNotEquals("Tithi Unavailable", snapshot.result.jainTithi)
+        assertNotEquals("--:--", snapshot.result.sunrise)
+        assertNotEquals("--:--", snapshot.result.sunset)
     }
 
     @Test
