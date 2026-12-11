@@ -35,6 +35,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
@@ -61,6 +64,18 @@ fun MainScreen(
     val calendarDays by viewModel.calendarDays.collectAsStateWithLifecycle()
     val selectedDayDetails by viewModel.selectedDayDetails.collectAsStateWithLifecycle()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
+    val savedCustomLocations by viewModel.savedCustomLocations.collectAsStateWithLifecycle()
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshForCurrentTime()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     if (location == null) {
         Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -283,8 +298,11 @@ fun MainScreen(
                 LocationSettingsDialog(
                     currentLocation = nonNullLocation,
                     predefinedCities = viewModel.predefinedCities,
+                    savedCustomLocations = savedCustomLocations,
                     onDismiss = { viewModel.closeSettings() },
-                    onSave = { newLoc -> viewModel.updateLocation(newLoc) }
+                    onSave = { newLoc -> viewModel.updateLocation(newLoc, isCustom = false) },
+                    onSaveCustom = { newLoc -> viewModel.updateLocation(newLoc, isCustom = true) },
+                    onDeleteCustomLocation = { loc -> viewModel.removeCustomLocation(loc) }
                 )
             }
 
@@ -675,7 +693,9 @@ internal fun DailyDetailsContent(
             )
 
             // Day / Night Tabs
-            var selectedTab by remember { mutableStateOf(0) }
+            var selectedTab by remember(dayDetails.date, dayDetails.nightChoghadiyas.any { it.isCurrent }) {
+                mutableStateOf(if (dayDetails.nightChoghadiyas.any { it.isCurrent }) 1 else 0)
+            }
             TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = Color.Transparent,
@@ -847,16 +867,22 @@ fun ChoghadiyaSlotRow(
 fun LocationSettingsDialog(
     currentLocation: UserLocation,
     predefinedCities: List<UserLocation>,
+    savedCustomLocations: List<UserLocation> = emptyList(),
     onDismiss: () -> Unit,
-    onSave: (UserLocation) -> Unit
+    onSave: (UserLocation) -> Unit,
+    onSaveCustom: (UserLocation) -> Unit = onSave,
+    onDeleteCustomLocation: (UserLocation) -> Unit = {}
 ) {
+    val isCurrentCustom = remember(currentLocation, predefinedCities) {
+        predefinedCities.none { it.cityName == currentLocation.cityName }
+    }
     var isCustomMode by remember { mutableStateOf(false) }
     var selectedCity by remember { mutableStateOf<UserLocation?>(null) }
 
-    var customName by remember { mutableStateOf("") }
-    var customLat by remember { mutableStateOf("") }
-    var customLng by remember { mutableStateOf("") }
-    var customTimezone by remember { mutableStateOf("Asia/Kolkata") }
+    var customName by remember { mutableStateOf(if (isCurrentCustom) currentLocation.cityName else "") }
+    var customLat by remember { mutableStateOf(if (isCurrentCustom) currentLocation.latitude.toString() else "") }
+    var customLng by remember { mutableStateOf(if (isCurrentCustom) currentLocation.longitude.toString() else "") }
+    var customTimezone by remember { mutableStateOf(if (isCurrentCustom) currentLocation.timezone else "Asia/Kolkata") }
 
     var searchFilter by remember { mutableStateOf("") }
 
@@ -925,43 +951,57 @@ fun LocationSettingsDialog(
                             )
                             Spacer(modifier = Modifier.height(12.dp))
 
-                            val filteredCities = remember(searchFilter) {
+                            val filteredCustomCities = remember(searchFilter, savedCustomLocations) {
+                                if (searchFilter.isBlank()) savedCustomLocations
+                                else savedCustomLocations.filter { it.cityName.contains(searchFilter, ignoreCase = true) }
+                            }
+                            val filteredCities = remember(searchFilter, predefinedCities) {
                                 if (searchFilter.isBlank()) predefinedCities
                                 else predefinedCities.filter { it.cityName.contains(searchFilter, ignoreCase = true) }
                             }
 
                             LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                                if (filteredCustomCities.isNotEmpty()) {
+                                    item {
+                                        Text(
+                                            text = "Saved Locations",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = SaffronGold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                    items(filteredCustomCities) { city ->
+                                        val isSelected = selectedCity?.cityName == city.cityName ||
+                                                (selectedCity == null && currentLocation.cityName == city.cityName)
+                                        LocationCityRow(
+                                            city = city,
+                                            isSelected = isSelected,
+                                            onSelect = { selectedCity = city },
+                                            onDelete = {
+                                                if (selectedCity == city) selectedCity = null
+                                                onDeleteCustomLocation(city)
+                                            }
+                                        )
+                                    }
+                                    item {
+                                        Text(
+                                            text = "Cities",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.Gray,
+                                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
+                                        )
+                                    }
+                                }
                                 items(filteredCities) { city ->
                                     val isSelected = selectedCity?.cityName == city.cityName ||
                                             (selectedCity == null && currentLocation.cityName == city.cityName)
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(if (isSelected) SaffronGold.copy(alpha = 0.1f) else Color.Transparent)
-                                            .clickable { selectedCity = city }
-                                            .padding(16.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Place,
-                                            contentDescription = "City",
-                                            tint = if (isSelected) SaffronGold else Color.Gray
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column {
-                                            Text(
-                                                text = city.cityName,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isSelected) SaffronGold else DeepSpiritualBlue
-                                            )
-                                            Text(
-                                                text = "${city.latitude}° N, ${city.longitude}° E",
-                                                fontSize = 12.sp,
-                                                color = Color.Gray
-                                            )
-                                        }
-                                    }
+                                    LocationCityRow(
+                                        city = city,
+                                        isSelected = isSelected,
+                                        onSelect = { selectedCity = city }
+                                    )
                                 }
                             }
                         }
@@ -1035,10 +1075,12 @@ fun LocationSettingsDialog(
                                     latVal in -90.0..90.0 && lngVal in -180.0..180.0 &&
                                     TimeZone.getAvailableIDs().contains(tz)
                                 ) {
-                                    onSave(UserLocation(name, latVal, lngVal, tz))
+                                    onSaveCustom(UserLocation(name, latVal, lngVal, tz))
                                 }
                             } else {
-                                val finalCity = selectedCity ?: predefinedCities.firstOrNull { it.cityName == currentLocation.cityName } ?: currentLocation
+                                val finalCity = selectedCity
+                                    ?: (savedCustomLocations + predefinedCities).firstOrNull { it.cityName == currentLocation.cityName }
+                                    ?: currentLocation
                                 onSave(finalCity)
                             }
                         },
@@ -1058,6 +1100,56 @@ fun LocationSettingsDialog(
                         Text("Save Location")
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationCityRow(
+    city: UserLocation,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    onDelete: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isSelected) SaffronGold.copy(alpha = 0.1f) else Color.Transparent)
+            .clickable(onClick = onSelect)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = Icons.Default.Place,
+            contentDescription = "City",
+            tint = if (isSelected) SaffronGold else Color.Gray
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = city.cityName,
+                fontWeight = FontWeight.Bold,
+                color = if (isSelected) SaffronGold else DeepSpiritualBlue
+            )
+            Text(
+                text = "${city.latitude}° N, ${city.longitude}° E",
+                fontSize = 12.sp,
+                color = Color.Gray
+            )
+        }
+        if (onDelete != null) {
+            IconButton(
+                onClick = onDelete,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = "Remove saved location",
+                    tint = Color.Gray,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }

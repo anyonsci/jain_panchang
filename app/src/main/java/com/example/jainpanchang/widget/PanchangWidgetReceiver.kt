@@ -1,16 +1,68 @@
 package com.example.jainpanchang.widget
 
+import android.annotation.SuppressLint
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import com.example.jainpanchang.data.UserLocation
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class PanchangWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override val glanceAppWidget: GlanceAppWidget = PanchangWidget()
 
+    // Intentionally bypasses super.onUpdate so we do not invoke goAsync() twice or defer
+    // updates to Glance's WorkManager SessionWorker during battery saver / Doze transitions.
+    @SuppressLint("MissingSuperCall")
+    override fun onUpdate(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetIds: IntArray
+    ) {
+        PanchangWidgetScheduler.scheduleDailyUpdate(context)
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        val ids = appWidgetIds.copyOf()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                PanchangWidgetUpdater.updateIds(appContext, ids)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to update widgets in onUpdate", e)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    // Intentionally bypasses super.onAppWidgetOptionsChanged for the same single-goAsync direct push.
+    @SuppressLint("MissingSuperCall")
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle
+    ) {
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                PanchangWidgetUpdater.updateIds(appContext, intArrayOf(appWidgetId))
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to update widget on options change", e)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
     companion object {
+        private const val TAG = "PanchangWidgetReceiver"
         const val ACTION_LOCATION_UPDATED = "com.example.jainpanchang.ACTION_LOCATION_UPDATED"
 
         private const val EXTRA_CITY_NAME = "extra_city_name"

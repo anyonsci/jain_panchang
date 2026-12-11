@@ -7,5 +7,5 @@
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:initialLayout="@layout/widget_loading"
-    android:updatePeriodMillis="0">
+    android:updatePeriodMillis="1800000">
 </appwidget-provider>

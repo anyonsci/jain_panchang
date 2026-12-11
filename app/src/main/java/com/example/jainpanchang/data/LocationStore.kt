@@ -9,6 +9,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 data class UserLocation(
     val cityName: String,
@@ -24,12 +27,53 @@ val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
     ),
 )
 
+internal object CustomLocationsCodec {
+    private const val RECORD_SEP = "\n"
+    private const val FIELD_SEP = "|"
+
+    fun encode(locations: List<UserLocation>): String =
+        locations.joinToString(RECORD_SEP) { loc ->
+            listOf(
+                urlEncode(loc.cityName),
+                loc.latitude.toString(),
+                loc.longitude.toString(),
+                urlEncode(loc.timezone),
+            ).joinToString(FIELD_SEP)
+        }
+
+    fun decode(raw: String?): List<UserLocation> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return raw.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .mapNotNull { line ->
+                val parts = line.split(FIELD_SEP)
+                if (parts.size != 4) return@mapNotNull null
+                val cityName = runCatching { urlDecode(parts[0]) }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val lat = parts[1].toDoubleOrNull() ?: return@mapNotNull null
+                val lon = parts[2].toDoubleOrNull() ?: return@mapNotNull null
+                val tz = runCatching { urlDecode(parts[3]) }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                UserLocation(cityName = cityName, latitude = lat, longitude = lon, timezone = tz)
+            }
+            .toList()
+    }
+
+    private fun urlEncode(value: String): String =
+        URLEncoder.encode(value, StandardCharsets.UTF_8.name())
+
+    private fun urlDecode(value: String): String =
+        URLDecoder.decode(value, StandardCharsets.UTF_8.name())
+}
+
 class LocationStore(private val context: Context) {
     companion object {
         val KEY_CITY_NAME = stringPreferencesKey("city_name")
         val KEY_LATITUDE = doublePreferencesKey("latitude")
         val KEY_LONGITUDE = doublePreferencesKey("longitude")
         val KEY_TIMEZONE = stringPreferencesKey("timezone")
+        val KEY_CUSTOM_LOCATIONS = stringPreferencesKey("custom_locations")
 
         val DEFAULT_LOCATION = UserLocation(
             cityName = "Mumbai",
@@ -48,14 +92,43 @@ class LocationStore(private val context: Context) {
         )
     }
 
+    val customLocationsFlow: Flow<List<UserLocation>> = context.dataStore.data.map { preferences ->
+        CustomLocationsCodec.decode(preferences[KEY_CUSTOM_LOCATIONS])
+    }
+
     suspend fun saveLocation(location: UserLocation) {
         context.dataStore.edit { preferences ->
-            preferences[KEY_CITY_NAME] = location.cityName
-            preferences[KEY_LATITUDE] = location.latitude
-            preferences[KEY_LONGITUDE] = location.longitude
-            preferences[KEY_TIMEZONE] = location.timezone
+            writeActiveLocation(preferences, location)
         }
     }
+
+    suspend fun saveCustomLocation(location: UserLocation) {
+        context.dataStore.edit { preferences ->
+            writeActiveLocation(preferences, location)
+            val existing = CustomLocationsCodec.decode(preferences[KEY_CUSTOM_LOCATIONS])
+            val updated = listOf(location) + existing.filterNot { isSameCustomLocation(it, location) }
+            preferences[KEY_CUSTOM_LOCATIONS] = CustomLocationsCodec.encode(updated)
+        }
+    }
+
+    suspend fun removeCustomLocation(location: UserLocation) {
+        context.dataStore.edit { preferences ->
+            val existing = CustomLocationsCodec.decode(preferences[KEY_CUSTOM_LOCATIONS])
+            val updated = existing.filterNot { isSameCustomLocation(it, location) }
+            preferences[KEY_CUSTOM_LOCATIONS] = CustomLocationsCodec.encode(updated)
+        }
+    }
+
+    private fun writeActiveLocation(preferences: MutablePreferences, location: UserLocation) {
+        preferences[KEY_CITY_NAME] = location.cityName
+        preferences[KEY_LATITUDE] = location.latitude
+        preferences[KEY_LONGITUDE] = location.longitude
+        preferences[KEY_TIMEZONE] = location.timezone
+    }
+
+    private fun isSameCustomLocation(a: UserLocation, b: UserLocation): Boolean =
+        a.cityName.equals(b.cityName, ignoreCase = true) ||
+            locationsMatch(a, b)
 }
 
 object WidgetLocationCache {

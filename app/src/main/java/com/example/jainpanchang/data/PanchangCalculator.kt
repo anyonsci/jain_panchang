@@ -49,8 +49,25 @@ data class DayDetails(
 
 object PanchangCalculator {
 
+    private data class CachedDayDetails(
+        val details: DayDetails,
+        val daySlotRanges: List<Pair<ZonedDateTime, ZonedDateTime>>,
+        val nightSlotRanges: List<Pair<ZonedDateTime, ZonedDateTime>>
+    ) {
+        fun withCurrentTime(now: ZonedDateTime): DayDetails = details.copy(
+            dayChoghadiyas = details.dayChoghadiyas.mapIndexed { index, slot ->
+                val (start, end) = daySlotRanges[index]
+                slot.copy(isCurrent = !now.isBefore(start) && now.isBefore(end))
+            },
+            nightChoghadiyas = details.nightChoghadiyas.mapIndexed { index, slot ->
+                val (start, end) = nightSlotRanges[index]
+                slot.copy(isCurrent = !now.isBefore(start) && now.isBefore(end))
+            }
+        )
+    }
+
     private val resultCache = java.util.concurrent.ConcurrentHashMap<String, PanchangResult>()
-    private val detailsCache = java.util.concurrent.ConcurrentHashMap<String, DayDetails>()
+    private val detailsCache = java.util.concurrent.ConcurrentHashMap<String, CachedDayDetails>()
 
     private val MONTH_NAMES = listOf(
         "Vaishakh", "Jeth", "Ashadh", "Shravan", "Bhadarvo", "Aaso",
@@ -96,23 +113,24 @@ object PanchangCalculator {
         timezone: String,
         nowOverride: ZonedDateTime? = null
     ): DayDetails {
-        val key = "${date}_${latitude}_${longitude}_${timezone}"
-        if (nowOverride == null) {
-            detailsCache[key]?.let { return it }
-        }
-
         val zoneId = try {
             ZoneId.of(timezone)
         } catch (e: Exception) {
             ZoneId.of("Asia/Kolkata")
         }
+        val now = (nowOverride ?: ZonedDateTime.now(zoneId)).withZoneSameInstant(zoneId)
+
+        val key = "${date}_${latitude}_${longitude}_${timezone}"
+        detailsCache[key]?.let { cached ->
+            return cached.withCurrentTime(now)
+        }
 
         val sunTimesToday = try {
-            SunTimes.compute().on(date).at(latitude, longitude).timezone(zoneId).execute()
+            SunTimes.compute().timezone(zoneId).on(date).at(latitude, longitude).execute()
         } catch (e: Exception) { null }
 
         val sunTimesTomorrow = try {
-            SunTimes.compute().on(date.plusDays(1)).at(latitude, longitude).timezone(zoneId).execute()
+            SunTimes.compute().timezone(zoneId).on(date.plusDays(1)).at(latitude, longitude).execute()
         } catch (e: Exception) { null }
 
         val sunrise = sunTimesToday?.rise ?: ZonedDateTime.of(date, java.time.LocalTime.of(6, 0), zoneId)
@@ -140,63 +158,63 @@ object PanchangCalculator {
         val daySeq = DAY_CHOGHADIYA_SEQUENCES[dayOfWeek] ?: DAY_CHOGHADIYA_SEQUENCES.values.first()
         val nightSeq = NIGHT_CHOGHADIYA_SEQUENCES[dayOfWeek] ?: NIGHT_CHOGHADIYA_SEQUENCES.values.first()
 
-        val now = nowOverride ?: ZonedDateTime.now(zoneId)
-        val today = now.toLocalDate()
-
         val dayChoghadiyas = mutableListOf<ChoghadiyaTimeSlot>()
+        val daySlotRanges = mutableListOf<Pair<ZonedDateTime, ZonedDateTime>>()
         val daySlotDuration = dayDurationSeconds / 8
         for (i in 0 until 8) {
             val start = sunrise.plusSeconds(i * daySlotDuration)
             val end = if (i == 7) sunset else sunrise.plusSeconds((i + 1) * daySlotDuration)
             val type = daySeq[i]
-            val isCurrent = (now.isAfter(start) || now.isEqual(start)) && now.isBefore(end) && date == today
+            daySlotRanges.add(start to end)
             dayChoghadiyas.add(
                 ChoghadiyaTimeSlot(
                     name = type.displayName,
                     startTime = start.format(timeFormatter).uppercase(),
                     endTime = end.format(timeFormatter).uppercase(),
                     type = type,
-                    isCurrent = isCurrent
+                    isCurrent = false
                 )
             )
         }
 
         val nightChoghadiyas = mutableListOf<ChoghadiyaTimeSlot>()
+        val nightSlotRanges = mutableListOf<Pair<ZonedDateTime, ZonedDateTime>>()
         val nightSlotDuration = nightDurationSeconds / 8
         for (i in 0 until 8) {
             val start = sunset.plusSeconds(i * nightSlotDuration)
             val end = if (i == 7) nextSunrise else sunset.plusSeconds((i + 1) * nightSlotDuration)
             val type = nightSeq[i]
-            val isCurrent = (now.isAfter(start) || now.isEqual(start)) && now.isBefore(end) &&
-                    (today == date || today == date.plusDays(1))
+            nightSlotRanges.add(start to end)
             nightChoghadiyas.add(
                 ChoghadiyaTimeSlot(
                     name = type.displayName,
                     startTime = start.format(timeFormatter).uppercase(),
                     endTime = end.format(timeFormatter).uppercase(),
                     type = type,
-                    isCurrent = isCurrent
+                    isCurrent = false
                 )
             )
         }
 
-        val details = DayDetails(
-            date = date,
-            jainTithi = panchang.jainTithi,
-            vsYear = panchang.vsYear,
-            sunrise = sunriseStr,
-            sunset = sunsetStr,
-            navkarshi = navkarshiStr,
-            porshi = porshiStr,
-            sadhPorshi = sadhPorshiStr,
-            dayChoghadiyas = dayChoghadiyas,
-            nightChoghadiyas = nightChoghadiyas,
-            isHighlightedTithi = isAuspicious
+        val cached = CachedDayDetails(
+            details = DayDetails(
+                date = date,
+                jainTithi = panchang.jainTithi,
+                vsYear = panchang.vsYear,
+                sunrise = sunriseStr,
+                sunset = sunsetStr,
+                navkarshi = navkarshiStr,
+                porshi = porshiStr,
+                sadhPorshi = sadhPorshiStr,
+                dayChoghadiyas = dayChoghadiyas,
+                nightChoghadiyas = nightChoghadiyas,
+                isHighlightedTithi = isAuspicious
+            ),
+            daySlotRanges = daySlotRanges,
+            nightSlotRanges = nightSlotRanges
         )
-        if (nowOverride == null) {
-            detailsCache[key] = details
-        }
-        return details
+        detailsCache[key] = cached
+        return cached.withCurrentTime(now)
     }
 
     fun calculate(
@@ -220,9 +238,9 @@ object PanchangCalculator {
         // 1. Calculate Sunrise and Sunset times using commons-suncalc
         val sunTimes = try {
             SunTimes.compute()
+                .timezone(zoneId)
                 .on(date)
                 .at(latitude, longitude)
-                .timezone(zoneId)
                 .execute()
         } catch (e: Exception) {
             null

@@ -1,6 +1,9 @@
 package com.example.jainpanchang.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -15,7 +18,9 @@ import androidx.glance.LocalSize
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.ExperimentalGlanceRemoteViewsApi
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceRemoteViews
 import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
@@ -41,12 +46,15 @@ import com.example.jainpanchang.data.LocationStore
 import com.example.jainpanchang.data.PanchangCacheStore
 import com.example.jainpanchang.data.PanchangCalculator
 import com.example.jainpanchang.data.PanchangResult
+import com.example.jainpanchang.data.UserLocation
 import com.example.jainpanchang.data.WidgetLocationCache
 import com.example.jainpanchang.theme.DarkBackground
 import com.example.jainpanchang.theme.SoftCream
 import com.example.jainpanchang.theme.SoftGray
 import com.example.jainpanchang.theme.WarmAmber
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.time.LocalDate
@@ -72,30 +80,49 @@ class PanchangWidget : GlanceAppWidget() {
     )
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val snapshot = try {
-            // Use a short timeout to prevent "infinite spinner" if background tasks hang
-            withTimeout(5000L) {
-                withContext(Dispatchers.IO) {
-                    // Force clear the memory cache to ensure we read the latest disk state, 
-                    // which is critical for cross-process updates (e.g. from the App to Widget).
-                    PanchangCacheStore.clearMemoryCache()
-                    loadSnapshot(context)
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "provideGlance failed or timed out", e)
-            widgetErrorSnapshot()
-        }
+        val snapshot = PanchangWidgetUpdater.loadSnapshotWithTimeout(context)
 
         provideContent {
             PanchangWidgetContent(snapshot)
         }
     }
 
-    private suspend fun loadSnapshot(context: Context): WidgetSnapshot {
-        val (location, result) = PanchangCacheStore.getTodayWithLocation(context) ?: run {
-            // Extreme fallback if everything fails
-            val loc = WidgetLocationCache.resolve(context)
+    companion object {
+        private const val TAG = "PanchangWidget"
+    }
+}
+
+object PanchangWidgetUpdater {
+    private const val TAG = "PanchangWidgetUpdater"
+    private const val LOAD_TIMEOUT_MS = 5000L
+    private val updateMutex = Mutex()
+
+    @OptIn(ExperimentalGlanceRemoteViewsApi::class)
+    private val glanceRemoteViews = GlanceRemoteViews()
+
+    internal suspend fun loadSnapshotWithTimeout(
+        context: Context,
+        locationOverride: UserLocation? = null,
+    ): WidgetSnapshot {
+        return try {
+            withTimeout(LOAD_TIMEOUT_MS) {
+                withContext(Dispatchers.IO) {
+                    PanchangCacheStore.clearMemoryCache()
+                    loadSnapshot(context, locationOverride)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load widget snapshot", e)
+            widgetErrorSnapshot()
+        }
+    }
+
+    private suspend fun loadSnapshot(
+        context: Context,
+        locationOverride: UserLocation? = null,
+    ): WidgetSnapshot {
+        val (location, result) = PanchangCacheStore.getTodayWithLocation(context, locationOverride) ?: run {
+            val loc = locationOverride ?: WidgetLocationCache.resolve(context)
             val res = PanchangCalculator.calculate(
                 date = LocalDate.now(PanchangCacheStore.zoneId(loc)),
                 latitude = loc.latitude,
@@ -112,8 +139,55 @@ class PanchangWidget : GlanceAppWidget() {
         )
     }
 
-    companion object {
-        private const val TAG = "PanchangWidget"
+    suspend fun updateAll(
+        context: Context,
+        locationOverride: UserLocation? = null,
+    ) {
+        val appContext = context.applicationContext
+        val manager = AppWidgetManager.getInstance(appContext) ?: return
+        val ids = manager.getAppWidgetIds(ComponentName(appContext, PanchangWidgetReceiver::class.java))
+        if (ids.isEmpty()) return
+        updateIds(appContext, ids, locationOverride)
+    }
+
+    @OptIn(ExperimentalGlanceRemoteViewsApi::class)
+    suspend fun updateIds(
+        context: Context,
+        appWidgetIds: IntArray,
+        locationOverride: UserLocation? = null,
+    ) {
+        if (appWidgetIds.isEmpty()) return
+        val appContext = context.applicationContext
+        val manager = AppWidgetManager.getInstance(appContext) ?: return
+
+        updateMutex.withLock {
+            val snapshot = loadSnapshotWithTimeout(appContext, locationOverride)
+            for (appWidgetId in appWidgetIds) {
+                runCatching {
+                    val size = resolveWidgetSize(manager.getAppWidgetOptions(appWidgetId))
+                    val composition = glanceRemoteViews.compose(
+                        context = appContext,
+                        size = size,
+                    ) {
+                        PanchangWidgetContent(snapshot)
+                    }
+                    manager.updateAppWidget(appWidgetId, composition.remoteViews)
+                }.onFailure { error ->
+                    Log.e(TAG, "Direct update failed for appWidgetId=$appWidgetId", error)
+                }
+            }
+        }
+    }
+
+    internal fun resolveWidgetSize(options: Bundle?): DpSize {
+        val minWidth = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
+        val minHeight = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0) ?: 0
+        return when {
+            minWidth <= 0 || minHeight <= 0 -> DpSize(200.dp, 160.dp)
+            minWidth < 150 -> DpSize(120.dp, 120.dp)
+            minWidth < 250 -> DpSize(200.dp, 160.dp)
+            else -> DpSize(300.dp, 200.dp)
+        }
     }
 }
 
@@ -334,7 +408,7 @@ class RefreshActionCallback : ActionCallback {
             PanchangCacheStore.invalidate(context)
             val location = WidgetLocationCache.resolve(context)
             PanchangCacheStore.ensureCurrentMonth(context, location)
-            PanchangWidget().update(context, glanceId)
+            PanchangWidgetUpdater.updateAll(context, locationOverride = location)
         }
     }
 }
