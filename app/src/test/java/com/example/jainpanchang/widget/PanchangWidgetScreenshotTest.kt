@@ -39,7 +39,6 @@ import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.LocalDate
-import java.time.ZoneId
 
 @RunWith(AndroidJUnit4::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -56,9 +55,9 @@ class PanchangWidgetScreenshotTest {
     fun captureWidget() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val location = LocationStore.DEFAULT_LOCATION
-        val today = LocalDate.now(ZoneId.of(location.timezone))
+        val fixedDate = LocalDate.of(2024, 6, 9)
         val result = PanchangCalculator.calculate(
-            date = today,
+            date = fixedDate,
             latitude = location.latitude,
             longitude = location.longitude,
             timezone = location.timezone,

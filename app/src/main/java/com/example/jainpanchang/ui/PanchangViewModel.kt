@@ -48,6 +48,8 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         UserLocation("Jaipur", 26.9124, 75.7873, "Asia/Kolkata")
     )
 
+    private var fixedToday: LocalDate? = null
+
     private val _currentLocation = MutableStateFlow<UserLocation?>(null)
     val currentLocation: StateFlow<UserLocation?> = _currentLocation.asStateFlow()
 
@@ -142,9 +144,15 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         _currentMonthDate.value = _currentMonthDate.value.minusMonths(1)
     }
 
+    internal fun setFixedDateForTesting(date: LocalDate) {
+        fixedToday = date
+        _currentMonthDate.value = date.withDayOfMonth(1)
+        _selectedDate.value = date
+    }
+
     fun jumpToToday() {
         val loc = _currentLocation.value ?: return
-        val today = LocalDate.now(ZoneId.of(loc.timezone))
+        val today = fixedToday ?: LocalDate.now(ZoneId.of(loc.timezone))
         _currentMonthDate.value = today.withDayOfMonth(1)
         _selectedDate.value = today
     }
@@ -155,7 +163,7 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
 
     private fun calculateCalendarDays(monthDate: LocalDate, location: UserLocation): List<CalendarDay> {
         val zoneId = PanchangCacheStore.zoneId(location)
-        val today = LocalDate.now(zoneId)
+        val today = fixedToday ?: LocalDate.now(zoneId)
         val currentYearMonth = PanchangCacheStore.currentYearMonth(location)
 
         if (YearMonth.from(monthDate) == currentYearMonth) {

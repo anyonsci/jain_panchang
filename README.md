@@ -12,7 +12,7 @@ An Android application and home-screen widget built with Jetpack Compose, Materi
 | :---: | :---: | :---: |
 | <img src="docs/screenshots/widget.png" alt="Jain Panchang Home-Screen Widget" width="240" /> | <img src="docs/screenshots/calendar.png" alt="Jain Panchang Monthly Calendar" width="240" /> | <img src="docs/screenshots/details.png" alt="Jain Panchang Daily Details and Choghadiya" width="240" /> |
 
-*(Screenshots in `docs/screenshots/` are automatically refreshed via Roborazzi + Robolectric whenever a new release is cut.)*
+*(Screenshots in `docs/screenshots/` are rendered deterministically for **9 June 2024, 2:30 PM IST (Mumbai)** via Roborazzi + Robolectric and only committed during releases when the UI changes.)*
 
 ## Download
 
@@ -119,3 +119,7 @@ Never commit `release.keystore`, `local.properties`, `*.jks`, `*.p12`, `*.pem`, 
      --no-daemon
    ```
 3. Publish `app/build/outputs/apk/release/app-release.apk` using that platform's release/artifact mechanism.
+
+## Credits
+
+- The Jain Prateek Chihna emblem inside the app launcher icon is adapted from Wikimedia Commons [`File:Jaini_Prateek_Chihna_Colored.svg`](https://commons.wikimedia.org/wiki/File:Jaini_Prateek_Chihna_Colored.svg) (Chainwit. & वीरा, licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)).

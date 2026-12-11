@@ -93,10 +93,13 @@ object PanchangCalculator {
         date: LocalDate,
         latitude: Double,
         longitude: Double,
-        timezone: String
+        timezone: String,
+        nowOverride: ZonedDateTime? = null
     ): DayDetails {
         val key = "${date}_${latitude}_${longitude}_${timezone}"
-        detailsCache[key]?.let { return it }
+        if (nowOverride == null) {
+            detailsCache[key]?.let { return it }
+        }
 
         val zoneId = try {
             ZoneId.of(timezone)
@@ -137,7 +140,8 @@ object PanchangCalculator {
         val daySeq = DAY_CHOGHADIYA_SEQUENCES[dayOfWeek] ?: DAY_CHOGHADIYA_SEQUENCES.values.first()
         val nightSeq = NIGHT_CHOGHADIYA_SEQUENCES[dayOfWeek] ?: NIGHT_CHOGHADIYA_SEQUENCES.values.first()
 
-        val now = ZonedDateTime.now(zoneId)
+        val now = nowOverride ?: ZonedDateTime.now(zoneId)
+        val today = now.toLocalDate()
 
         val dayChoghadiyas = mutableListOf<ChoghadiyaTimeSlot>()
         val daySlotDuration = dayDurationSeconds / 8
@@ -145,7 +149,7 @@ object PanchangCalculator {
             val start = sunrise.plusSeconds(i * daySlotDuration)
             val end = if (i == 7) sunset else sunrise.plusSeconds((i + 1) * daySlotDuration)
             val type = daySeq[i]
-            val isCurrent = (now.isAfter(start) || now.isEqual(start)) && now.isBefore(end) && date == LocalDate.now(zoneId)
+            val isCurrent = (now.isAfter(start) || now.isEqual(start)) && now.isBefore(end) && date == today
             dayChoghadiyas.add(
                 ChoghadiyaTimeSlot(
                     name = type.displayName,
@@ -164,7 +168,7 @@ object PanchangCalculator {
             val end = if (i == 7) nextSunrise else sunset.plusSeconds((i + 1) * nightSlotDuration)
             val type = nightSeq[i]
             val isCurrent = (now.isAfter(start) || now.isEqual(start)) && now.isBefore(end) &&
-                    (LocalDate.now(zoneId) == date || LocalDate.now(zoneId) == date.plusDays(1))
+                    (today == date || today == date.plusDays(1))
             nightChoghadiyas.add(
                 ChoghadiyaTimeSlot(
                     name = type.displayName,
@@ -189,7 +193,9 @@ object PanchangCalculator {
             nightChoghadiyas = nightChoghadiyas,
             isHighlightedTithi = isAuspicious
         )
-        detailsCache[key] = details
+        if (nowOverride == null) {
+            detailsCache[key] = details
+        }
         return details
     }
 
