@@ -46,27 +46,38 @@
         android:fillColor="#FFFDF8EB"
         android:pathData="M63,30.5A2,2 0 0 1 67,30.5V36.5A2,2 0 0 1 63,36.5Z" />
 
-    <!-- Rising sun orb -->
-    <path android:pathData="M46.5,59A7.5,7.5 0 1 0 61.5,59A7.5,7.5 0 1 0 46.5,59Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:endX="54"
-                android:endY="66.5"
-                android:startX="54"
-                android:startY="51.5"
-                android:type="linear">
-                <item
-                    android:color="#FFF59E0B"
-                    android:offset="0" />
-                <item
-                    android:color="#FFD97706"
-                    android:offset="1" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Crescent moon -->
+    <!-- Jain Prateek Chihna (Lokakasha) outline -->
     <path
-        android:fillColor="#FF1E1B4B"
-        android:pathData="M41.401,54.951A13.5,13.5 0 1 0 66.599,54.951A12.6,12.6 0 0 1 41.401,54.951Z" />
+        android:pathData="M46,49H62L58.8,57.5L65.5,67L62,74H46L42.5,67L49.2,57.5Z"
+        android:strokeColor="#FF1E1B4B"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.0" />
+
+    <!-- Siddhashila crescent -->
+    <path
+        android:pathData="M49.4,52.7A7.41,7.41 0 0 0 58.6,52.7"
+        android:strokeColor="#FFD97706"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.5" />
+
+    <!-- Ratnatraya (three dots) -->
+    <path
+        android:fillColor="#FFD97706"
+        android:pathData="M50.65,51.4A0.95,0.95 0 1 0 52.55,51.4A0.95,0.95 0 1 0 50.65,51.4Z" />
+    <path
+        android:fillColor="#FFD97706"
+        android:pathData="M53.05,51.4A0.95,0.95 0 1 0 54.95,51.4A0.95,0.95 0 1 0 53.05,51.4Z" />
+    <path
+        android:fillColor="#FFD97706"
+        android:pathData="M55.45,51.4A0.95,0.95 0 1 0 57.35,51.4A0.95,0.95 0 1 0 55.45,51.4Z" />
+
+    <!-- Dharma Chakra ring & center dot -->
+    <path
+        android:pathData="M50.2,65.8A3.8,3.8 0 1 0 57.8,65.8A3.8,3.8 0 1 0 50.2,65.8Z"
+        android:strokeColor="#FF1E1B4B"
+        android:strokeWidth="1.7" />
+    <path
+        android:fillColor="#FFD97706"
+        android:pathData="M52.6,65.8A1.4,1.4 0 1 0 55.4,65.8A1.4,1.4 0 1 0 52.6,65.8Z" />
 </vector>

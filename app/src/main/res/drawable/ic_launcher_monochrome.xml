@@ -19,13 +19,38 @@
         android:fillType="evenOdd"
         android:pathData="M40.5,33H67.5A8.5,8.5 0 0 1 76,41.5V69.5A8.5,8.5 0 0 1 67.5,78H40.5A8.5,8.5 0 0 1 32,69.5V41.5A8.5,8.5 0 0 1 40.5,33ZM40.5,45.5H67.5A5,5 0 0 1 72.5,50.5V69.5A5,5 0 0 1 67.5,74.5H40.5A5,5 0 0 1 35.5,69.5V50.5A5,5 0 0 1 40.5,45.5Z" />
 
-    <!-- Sun orb -->
+    <!-- Jain Prateek Chihna outline -->
     <path
-        android:fillColor="#FF000000"
-        android:pathData="M46.8,59A7.2,7.2 0 1 0 61.2,59A7.2,7.2 0 1 0 46.8,59Z" />
+        android:pathData="M46,49H62L58.8,57.5L65.5,67L62,74H46L42.5,67L49.2,57.5Z"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.0" />
 
-    <!-- Crescent moon -->
+    <!-- Siddhashila crescent -->
+    <path
+        android:pathData="M49.4,52.7A7.41,7.41 0 0 0 58.6,52.7"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.5" />
+
+    <!-- Ratnatraya dots -->
     <path
         android:fillColor="#FF000000"
-        android:pathData="M41.702,55.005A13.2,13.2 0 1 0 66.298,55.005A12.3,12.3 0 0 1 41.702,55.005Z" />
+        android:pathData="M50.65,51.4A0.95,0.95 0 1 0 52.55,51.4A0.95,0.95 0 1 0 50.65,51.4Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M53.05,51.4A0.95,0.95 0 1 0 54.95,51.4A0.95,0.95 0 1 0 53.05,51.4Z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M55.45,51.4A0.95,0.95 0 1 0 57.35,51.4A0.95,0.95 0 1 0 55.45,51.4Z" />
+
+    <!-- Dharma Chakra ring & center dot -->
+    <path
+        android:pathData="M50.2,65.8A3.8,3.8 0 1 0 57.8,65.8A3.8,3.8 0 1 0 50.2,65.8Z"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.7" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M52.6,65.8A1.4,1.4 0 1 0 55.4,65.8A1.4,1.4 0 1 0 52.6,65.8Z" />
 </vector>
