@@ -1,0 +1,212 @@
+package com.example.jainpanchang.ui
+
+import android.app.Application
+import android.content.Context
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.glance.appwidget.updateAll
+import com.example.jainpanchang.data.*
+import com.example.jainpanchang.widget.PanchangWidget
+import com.example.jainpanchang.widget.PanchangWidgetReceiver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+
+data class CalendarDay(
+    val date: LocalDate,
+    val isCurrentMonth: Boolean,
+    val isToday: Boolean,
+    val tithiString: String,
+    val isHighlightedTithi: Boolean
+)
+
+class PanchangViewModel(application: Application) : AndroidViewModel(application) {
+
+    companion object {
+        private const val TAG = "PanchangViewModel"
+    }
+
+    private val context: Context get() = getApplication()
+    private val locationStore = LocationStore(context)
+
+    // Predefined cities
+    val predefinedCities = listOf(
+        UserLocation("Mumbai", 19.0760, 72.8777, "Asia/Kolkata"),
+        UserLocation("Ahmedabad", 23.0225, 72.5714, "Asia/Kolkata"),
+        UserLocation("Surat", 21.1702, 72.8311, "Asia/Kolkata"),
+        UserLocation("Delhi", 28.6139, 77.2090, "Asia/Kolkata"),
+        UserLocation("Bangalore", 12.9716, 77.5946, "Asia/Kolkata"),
+        UserLocation("Kolkata", 22.5726, 88.3639, "Asia/Kolkata"),
+        UserLocation("Chennai", 13.0827, 80.2707, "Asia/Kolkata"),
+        UserLocation("Jaipur", 26.9124, 75.7873, "Asia/Kolkata")
+    )
+
+    private val _currentLocation = MutableStateFlow<UserLocation?>(null)
+    val currentLocation: StateFlow<UserLocation?> = _currentLocation.asStateFlow()
+
+    private val _currentMonthDate = MutableStateFlow(LocalDate.now().withDayOfMonth(1))
+    val currentMonthDate: StateFlow<LocalDate> = _currentMonthDate.asStateFlow()
+
+    private val _selectedDate = MutableStateFlow(LocalDate.now())
+    val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
+
+    private val _isSettingsOpen = MutableStateFlow(false)
+    val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            locationStore.locationFlow.collectLatest { location ->
+                try {
+                    _currentLocation.value = location
+                    PanchangCacheStore.ensureCurrentMonth(context, location)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Log.e(TAG, "Failed to load location or warm panchang cache", e)
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val calendarDays: StateFlow<List<CalendarDay>> = combine(
+        _currentMonthDate,
+        currentLocation.filterNotNull()
+    ) { monthDate, location ->
+        calculateCalendarDays(monthDate, location)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedDayDetails: StateFlow<DayDetails?> = combine(
+        _selectedDate,
+        currentLocation.filterNotNull()
+    ) { date, location ->
+        PanchangCalculator.calculateDayDetails(
+            date = date,
+            latitude = location.latitude,
+            longitude = location.longitude,
+            timezone = location.timezone
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = null
+    )
+
+    fun openSettings() {
+        _isSettingsOpen.value = true
+    }
+
+    fun closeSettings() {
+        _isSettingsOpen.value = false
+    }
+
+    fun updateLocation(location: UserLocation) {
+        viewModelScope.launch {
+            // Finish persist + widget refresh even if the user closes the app right after saving.
+            withContext(NonCancellable) {
+                val appContext = context.applicationContext
+                locationStore.saveLocation(location)
+                
+                // ensureCurrentMonth will check the existing cache and rebuild it 
+                // because the location won't match the new one.
+                PanchangCacheStore.ensureCurrentMonth(appContext, location)
+                
+                // Update the widget directly.
+                runCatching { PanchangWidget().updateAll(appContext) }
+                    .onFailure { Log.e(TAG, "Failed to update widget after location change", it) }
+            }
+            closeSettings()
+        }
+    }
+
+    fun selectDate(date: LocalDate) {
+        _selectedDate.value = date
+    }
+
+    fun nextMonth() {
+        _currentMonthDate.value = _currentMonthDate.value.plusMonths(1)
+    }
+
+    fun previousMonth() {
+        _currentMonthDate.value = _currentMonthDate.value.minusMonths(1)
+    }
+
+    fun jumpToToday() {
+        val loc = _currentLocation.value ?: return
+        val today = LocalDate.now(ZoneId.of(loc.timezone))
+        _currentMonthDate.value = today.withDayOfMonth(1)
+        _selectedDate.value = today
+    }
+
+    fun selectMonthYear(month: Int, year: Int) {
+        _currentMonthDate.value = LocalDate.of(year, month, 1)
+    }
+
+    private fun calculateCalendarDays(monthDate: LocalDate, location: UserLocation): List<CalendarDay> {
+        val zoneId = PanchangCacheStore.zoneId(location)
+        val today = LocalDate.now(zoneId)
+        val currentYearMonth = PanchangCacheStore.currentYearMonth(location)
+
+        if (YearMonth.from(monthDate) == currentYearMonth) {
+            PanchangCacheStore.getLoaded()?.let { cache ->
+                if (cache.isValidFor(location, currentYearMonth)) {
+                    return calendarDaysFromCache(monthDate, today, location, cache)
+                }
+            }
+        }
+
+        val gridDates = GridDates.gridDatesForMonth(monthDate.withDayOfMonth(1))
+        return gridDates.map { date ->
+            val panchang = PanchangCalculator.calculate(
+                date = date,
+                latitude = location.latitude,
+                longitude = location.longitude,
+                timezone = location.timezone,
+            )
+            val tithi = panchang.jainTithi
+            CalendarDay(
+                date = date,
+                isCurrentMonth = date.month == monthDate.month && date.year == monthDate.year,
+                isToday = date == today,
+                tithiString = tithi,
+                isHighlightedTithi = PanchangCalculator.isHighlightedTithi(tithi),
+            )
+        }
+    }
+
+    private fun calendarDaysFromCache(
+        monthDate: LocalDate,
+        today: LocalDate,
+        location: UserLocation,
+        cache: CachedMonth,
+    ): List<CalendarDay> {
+        val gridDates = GridDates.gridDatesForMonth(monthDate.withDayOfMonth(1))
+        return gridDates.map { date ->
+            val panchang = cache.days[date] ?: PanchangCalculator.calculate(
+                date = date,
+                latitude = location.latitude,
+                longitude = location.longitude,
+                timezone = location.timezone,
+            )
+            val tithi = panchang.jainTithi
+            CalendarDay(
+                date = date,
+                isCurrentMonth = date.month == monthDate.month && date.year == monthDate.year,
+                isToday = date == today,
+                tithiString = tithi,
+                isHighlightedTithi = PanchangCalculator.isHighlightedTithi(tithi),
+            )
+        }
+    }
+}

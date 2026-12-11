@@ -1,0 +1,340 @@
+package com.example.jainpanchang.widget
+
+import android.content.Context
+import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.glance.GlanceId
+import androidx.glance.GlanceModifier
+import androidx.glance.Image
+import androidx.glance.ImageProvider
+import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionStartActivity
+import androidx.glance.action.clickable
+import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
+import androidx.glance.appwidget.provideContent
+import androidx.glance.background
+import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
+import androidx.glance.layout.Column
+import androidx.glance.layout.Row
+import androidx.glance.layout.Spacer
+import androidx.glance.layout.fillMaxSize
+import androidx.glance.layout.fillMaxWidth
+import androidx.glance.layout.height
+import androidx.glance.layout.padding
+import androidx.glance.layout.width
+import androidx.glance.text.FontWeight
+import androidx.glance.text.Text
+import androidx.glance.text.TextAlign
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
+import com.example.jainpanchang.MainActivity
+import com.example.jainpanchang.data.LocationStore
+import com.example.jainpanchang.data.PanchangCacheStore
+import com.example.jainpanchang.data.PanchangCalculator
+import com.example.jainpanchang.data.PanchangResult
+import com.example.jainpanchang.data.WidgetLocationCache
+import com.example.jainpanchang.theme.DarkBackground
+import com.example.jainpanchang.theme.SoftCream
+import com.example.jainpanchang.theme.SoftGray
+import com.example.jainpanchang.theme.WarmAmber
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+private val WidgetDividerColor = Color(0x3394A3B8)
+
+private data class WidgetSnapshot(
+    val result: PanchangResult,
+    val cityName: String,
+    val isHighlighted: Boolean,
+    val failed: Boolean = false,
+)
+
+class PanchangWidget : GlanceAppWidget() {
+
+    override val sizeMode = SizeMode.Responsive(
+        setOf(
+            DpSize(120.dp, 120.dp),
+            DpSize(200.dp, 160.dp),
+            DpSize(300.dp, 200.dp)
+        )
+    )
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val snapshot = try {
+            // Use a short timeout to prevent "infinite spinner" if background tasks hang
+            withTimeout(5000L) {
+                withContext(Dispatchers.IO) {
+                    // Force clear the memory cache to ensure we read the latest disk state, 
+                    // which is critical for cross-process updates (e.g. from the App to Widget).
+                    PanchangCacheStore.clearMemoryCache()
+                    loadSnapshot(context)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "provideGlance failed or timed out", e)
+            widgetErrorSnapshot()
+        }
+
+        provideContent {
+            PanchangWidgetContent(snapshot)
+        }
+    }
+
+    private suspend fun loadSnapshot(context: Context): WidgetSnapshot {
+        val (location, result) = PanchangCacheStore.getTodayWithLocation(context) ?: run {
+            // Extreme fallback if everything fails
+            val loc = WidgetLocationCache.resolve(context)
+            val res = PanchangCalculator.calculate(
+                date = LocalDate.now(PanchangCacheStore.zoneId(loc)),
+                latitude = loc.latitude,
+                longitude = loc.longitude,
+                timezone = loc.timezone,
+            )
+            loc to res
+        }
+
+        return WidgetSnapshot(
+            result = result,
+            cityName = location.cityName,
+            isHighlighted = PanchangCalculator.isHighlightedTithi(result.jainTithi),
+        )
+    }
+
+    companion object {
+        private const val TAG = "PanchangWidget"
+    }
+}
+
+private fun widgetErrorSnapshot(
+    cityName: String = LocationStore.DEFAULT_LOCATION.cityName,
+    today: LocalDate = LocalDate.now(),
+) = WidgetSnapshot(
+    result = PanchangResult(
+        dateString = today.format(DateTimeFormatter.ofPattern("d MMM yyyy")),
+        jainTithi = "Tithi Unavailable",
+        vsYear = 2082,
+        sunrise = "--:--",
+        sunset = "--:--",
+    ),
+    cityName = cityName,
+    isHighlighted = false,
+    failed = true,
+)
+
+@Composable
+private fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
+    val size = LocalSize.current
+    val result = snapshot.result
+    val tithiDisplay = run {
+        val parts = result.jainTithi.split(" ")
+        if (parts.size >= 3) {
+            Triple(parts[0], parts[1], parts.subList(2, parts.size).joinToString(" "))
+        } else {
+            Triple("", "", result.jainTithi)
+        }
+    }
+
+    // Adaptive font sizes based on widget width
+    val dateFontSize = if (size.width < 150.dp) 12.sp else 14.sp
+    val tithiFontSize = if (size.width < 150.dp) 28.sp else 36.sp
+    val labelFontSize = if (size.width < 150.dp) 10.sp else 12.sp
+
+    Column(
+        modifier = GlanceModifier
+            .fillMaxSize()
+            .background(ColorProvider(DarkBackground))
+            .padding(12.dp)
+            .clickable(actionStartActivity<MainActivity>()),
+        horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+        verticalAlignment = Alignment.Vertical.Top,
+    ) {
+            Box(
+                modifier = GlanceModifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.Horizontal.CenterHorizontally
+                ) {
+                    Text(
+                        text = result.dateString,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = ColorProvider(SoftCream),
+                            fontSize = dateFontSize,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Text(
+                        text = snapshot.cityName,
+                        maxLines = 1,
+                        style = TextStyle(
+                            color = ColorProvider(SoftGray),
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                }
+
+                Box(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    Image(
+                        provider = ImageProvider(com.example.jainpanchang.R.drawable.ic_refresh),
+                        contentDescription = "Refresh",
+                        modifier = GlanceModifier
+                            .clickable(actionRunCallback<RefreshActionCallback>())
+                            .padding(4.dp)
+                            .width(20.dp)
+                            .height(20.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = GlanceModifier.defaultWeight())
+            
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Vertical.CenterVertically,
+            ) {
+                Box(
+                    modifier = GlanceModifier.defaultWeight(),
+                    contentAlignment = Alignment.CenterEnd
+                ) {
+                    if (tithiDisplay.second.isNotEmpty()) {
+                        Text(
+                            text = tithiDisplay.second,
+                            maxLines = 1,
+                            style = TextStyle(
+                                color = ColorProvider(SoftGray),
+                                fontSize = labelFontSize,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.End,
+                            ),
+                        )
+                    }
+                }
+
+                Spacer(modifier = GlanceModifier.width(8.dp))
+
+                Text(
+                    text = tithiDisplay.third,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(if (snapshot.isHighlighted) WarmAmber else SoftCream),
+                        fontSize = tithiFontSize,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                    ),
+                )
+
+                Spacer(modifier = GlanceModifier.defaultWeight())
+            }
+
+            if (snapshot.failed) {
+                Spacer(modifier = GlanceModifier.height(4.dp))
+                Text(
+                    text = "Open app to refresh",
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(SoftGray),
+                        fontSize = 10.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = GlanceModifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(modifier = GlanceModifier.defaultWeight())
+
+            Row(
+                modifier = GlanceModifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Vertical.CenterVertically,
+            ) {
+                Column(
+                    modifier = GlanceModifier.defaultWeight(),
+                    horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Sunrise",
+                        style = TextStyle(
+                            color = ColorProvider(SoftGray),
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Text(
+                        text = result.sunrise,
+                        style = TextStyle(
+                            color = ColorProvider(SoftCream),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                }
+
+                Box(
+                    modifier = GlanceModifier
+                        .width(1.dp)
+                        .height(20.dp)
+                        .background(ColorProvider(WidgetDividerColor)),
+                ) {}
+
+                Column(
+                    modifier = GlanceModifier.defaultWeight(),
+                    horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Sunset",
+                        style = TextStyle(
+                            color = ColorProvider(SoftGray),
+                            fontSize = 10.sp,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Text(
+                        text = result.sunset,
+                        style = TextStyle(
+                            color = ColorProvider(SoftCream),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                        ),
+                    )
+                }
+            }
+        }
+}
+
+class RefreshActionCallback : ActionCallback {
+    override suspend fun onAction(
+        context: Context,
+        glanceId: GlanceId,
+        parameters: ActionParameters
+    ) {
+        Log.d("RefreshActionCallback", "Manual refresh triggered via widget button")
+        withContext(Dispatchers.IO) {
+            PanchangCacheStore.invalidate(context)
+            val location = WidgetLocationCache.resolve(context)
+            PanchangCacheStore.ensureCurrentMonth(context, location)
+            PanchangWidget().update(context, glanceId)
+        }
+    }
+}
