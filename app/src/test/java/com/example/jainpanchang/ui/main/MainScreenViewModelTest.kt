@@ -66,9 +66,11 @@ class MainScreenViewModelTest {
     assertEquals("Labh", details.dayChoghadiyas[2].name)
     assertEquals("Amrit", details.dayChoghadiyas[3].name)
 
-    // Sunday Night sequence starts with Shubh, then Rog, Udveg, Char, Labh, Amrit, Kaal, Shubh
-    assertEquals("Shubh", details.nightChoghadiyas[0].name)
-    assertEquals("Rog", details.nightChoghadiyas[1].name)
+    // Sunday Night sequence: Shubh, Amrit, Char, Rog, Kaal, Labh, Udveg, Shubh
+    assertEquals(
+      listOf("Shubh", "Amrit", "Char", "Rog", "Kaal", "Labh", "Udveg", "Shubh"),
+      details.nightChoghadiyas.map { it.name }
+    )
   }
 }
 
