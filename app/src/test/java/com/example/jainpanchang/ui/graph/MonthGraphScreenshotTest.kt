@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.jainpanchang.astronomy.GeoLocation
-import com.example.jainpanchang.astronomy.ObservationMode
 import com.example.jainpanchang.astronomy.TithiAstronomy
 import com.example.jainpanchang.data.LocationStore
 import com.example.jainpanchang.screenshotFile
@@ -68,8 +67,7 @@ class MonthGraphScreenshotTest {
                 longitudeDeg = location.longitude,
                 elevationMeters = 0.0,
                 timezoneId = location.timezone
-            ),
-            mode = ObservationMode.GEOCENTRIC
+            )
         )
         val monthTitle = currentMonth.format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH))
 

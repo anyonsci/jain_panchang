@@ -40,8 +40,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,7 +78,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.jainpanchang.astronomy.MonthGraphData
-import com.example.jainpanchang.astronomy.ObservationMode
 import com.example.jainpanchang.astronomy.SunriseTithiResult
 import com.example.jainpanchang.astronomy.TithiAstronomy
 import com.example.jainpanchang.astronomy.TithiSample
@@ -109,7 +106,6 @@ fun MonthGraphScreen(
 ) {
     val location by viewModel.currentLocation.collectAsStateWithLifecycle()
     val currentMonthDate by viewModel.currentMonthDate.collectAsStateWithLifecycle()
-    val observationMode by viewModel.observationMode.collectAsStateWithLifecycle()
     val monthGraphData by viewModel.monthGraphData.collectAsStateWithLifecycle()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
     val savedCustomLocations by viewModel.savedCustomLocations.collectAsStateWithLifecycle()
@@ -191,74 +187,53 @@ fun MonthGraphScreen(
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Month/Year selector + Observation mode toggle
-            FlowRow(
+            // Month/Year selector
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                IconButton(
+                    onClick = { viewModel.previousMonth() },
+                    modifier = Modifier.size(36.dp)
                 ) {
-                    IconButton(
-                        onClick = { viewModel.previousMonth() },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "Previous Month",
-                            tint = SaffronGold
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { showMonthYearPicker = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = currentMonthDate.format(monthYearFormatter),
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Icon(
-                            imageVector = Icons.Default.ArrowDropDown,
-                            contentDescription = "Select Month/Year",
-                            tint = SaffronGold,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = { viewModel.nextMonth() },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "Next Month",
-                            tint = SaffronGold
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = "Previous Month",
+                        tint = SaffronGold
+                    )
                 }
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showMonthYearPicker = true }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    ObservationModeChip(
-                        label = "Geocentric",
-                        selected = observationMode == ObservationMode.GEOCENTRIC,
-                        onClick = { viewModel.setObservationMode(ObservationMode.GEOCENTRIC) }
+                    Text(
+                        text = currentMonthDate.format(monthYearFormatter),
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    ObservationModeChip(
-                        label = "Topocentric",
-                        selected = observationMode == ObservationMode.TOPOCENTRIC,
-                        onClick = { viewModel.setObservationMode(ObservationMode.TOPOCENTRIC) }
+                    Spacer(modifier = Modifier.width(2.dp))
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = "Select Month/Year",
+                        tint = SaffronGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                IconButton(
+                    onClick = { viewModel.nextMonth() },
+                    modifier = Modifier.size(36.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = "Next Month",
+                        tint = SaffronGold
                     )
                 }
             }
@@ -326,34 +301,6 @@ fun MonthGraphScreen(
     }
 }
 
-@Composable
-private fun ObservationModeChip(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            )
-        },
-        colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = SaffronGold.copy(alpha = 0.18f),
-            selectedLabelColor = SaffronGold
-        ),
-        border = FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = selected,
-            selectedBorderColor = SaffronGold
-        )
-    )
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MonthGraphLegend(modifier: Modifier = Modifier) {
@@ -400,11 +347,11 @@ fun MonthGraphLegend(modifier: Modifier = Modifier) {
                     color = curveColor,
                     start = Offset(0f, midY),
                     end = Offset(size.width, midY),
-                    strokeWidth = 1.6.dp.toPx()
+                    strokeWidth = 1.2.dp.toPx()
                 )
                 drawCircle(
                     color = dotColor,
-                    radius = 2.8.dp.toPx(),
+                    radius = 2.0.dp.toPx(),
                     center = Offset(size.width / 2f, midY)
                 )
             }
@@ -770,12 +717,12 @@ fun MonthTithiGraph(
                                 floatArrayOf(3.dp.toPx(), 3.dp.toPx()),
                                 0f
                             )
-                            val sunriseStrokeWidth = 1.25.dp.toPx()
+                            val sunriseStrokeWidth = 1.0.dp.toPx()
                             for (sunriseInstant in graphData.sunriseInstants) {
                                 if (sunriseInstant == null) continue
                                 val sx = xForInstant(sunriseInstant)
                                 drawLine(
-                                    color = SunriseDottedColor.copy(alpha = 0.85f),
+                                    color = SunriseDottedColor.copy(alpha = 0.75f),
                                     start = Offset(sx, 0f),
                                     end = Offset(sx, plotHeight),
                                     strokeWidth = sunriseStrokeWidth,
@@ -803,14 +750,14 @@ fun MonthTithiGraph(
                                     path = curvePath,
                                     color = curveColor,
                                     style = Stroke(
-                                        width = if (fitWholeMonth) 1.2.dp.toPx() else 1.8.dp.toPx(),
+                                        width = if (fitWholeMonth) 0.75.dp.toPx() else 1.0.dp.toPx(),
                                         cap = StrokeCap.Round,
                                         join = StrokeJoin.Round
                                     )
                                 )
 
-                                // 6. Mark hourly points (isHourly == true) with small dots
-                                val dotRadius = if (fitWholeMonth) 1.9.dp.toPx() else 2.5.dp.toPx()
+                                // 6. Mark hourly points (isHourly == true) with fine dots
+                                val dotRadius = if (fitWholeMonth) 0.55.dp.toPx() else 0.9.dp.toPx()
                                 val dotColor = if (isDark) Color(0xFFFDE68A) else Color(0xFFB45309)
                                 for (sample in graphData.samples) {
                                     if (!sample.isHourly) continue

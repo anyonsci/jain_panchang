@@ -30,21 +30,20 @@ An Android application and home-screen widget built with Jetpack Compose, Materi
 
 #### Astronomical Model & Conventions
 
-- **Geocentric (Default) vs. Topocentric Mode:**
-  - **Geocentric** (default) evaluates apparent lunar-solar elongation from Earth's center, matching standard published almanacs and Panjika tables independent of observer altitude/parallax.
-  - **Topocentric** applies diurnal parallax using WGS84 equatorial radius and observer coordinates (`GeoLocation`), producing measurable shifts (typically > 1 minute in transition times compared to Geocentric).
+- **Geocentric Elongation:**
+  - Evaluates geocentric apparent ecliptic lunar-solar elongation $E = (\lambda_{\text{Moon}} - \lambda_{\text{Sun}}) \bmod 360^\circ \in [0^\circ, 360^\circ)$, matching standard published almanacs and Panjika tables independent of observer parallax.
+  - The spherical `acos` angular separation (`TithiAstronomy.computeSphericalSotDeg`) is kept strictly as a separate NASA JPL Horizons `S-O-T` validation quantity and is not used for tithi elongation.
 - **Sunrise & Udaya Tithi (`sunriseTithi`):**
   - Sunrise is computed iteratively with the standard **`-0.833 deg`** solar center altitude convention (accounting for atmospheric refraction and solar semi-diameter; returning `null` during polar day/night with a local solar noon fallback).
-  - `TithiAstronomy.sunriseTithi` evaluates the prevailing tithi at local sunrise (Udaya Tithi) for any calendar date and location.
+  - `TithiAstronomy.sunriseTithi` evaluates the prevailing geocentric tithi at local sunrise (Udaya Tithi) for any calendar date and location.
 
 #### Accuracy Verification & Known Unverified Scope
 
 - **Verified Checks (Unit Tests):**
   - **Meeus Benchmarks:** `TithiAstronomyTest` verifies Julian Day round-trips, GMST/GAST (**Meeus Example 12.a**), IAU 1980 63-term nutation & obliquity (**Meeus Example 22.a**), and ELP2000-82 truncated lunar position (**Meeus Example 47.a**).
-  - **NASA JPL Horizons DE441:** Verified against 6 reference epochs (2024-06-09 09:00 UT, 2026-06-01 00:00 UT, 2026-06-15 00:00 UT, 2026-06-30 00:00 UT, 2026-12-11 06:00 UT Geocentric, and 2026-12-11 06:00 UT Topocentric Mumbai) within `< 0.005°` Moon longitude/latitude and `< 0.008°` Sun longitude and spherical elongation (`S-O-T`).
+  - **NASA JPL Horizons DE441:** Verified against 5 geocentric reference epochs (2024-06-09 09:00 UT, 2026-06-01 00:00 UT, 2026-06-15 00:00 UT, 2026-06-30 00:00 UT, and 2026-12-11 06:00 UT) within `< 0.005°` Moon longitude/latitude and `< 0.008°` Sun longitude and spherical elongation (`S-O-T` validation helper).
   - **DrikPanchang Cross-Check (2026-12-11):** Mumbai and Bengaluru sunrise verified within 2 minutes in `TithiAstronomyTest`; Bengaluru sunrise/sunset (within 1 minute) and full 7-day day/night Choghadiya sequences (6–12 Dec 2026) verified in `PanchangCalculatorTest`.
 - **Unverified Scope:**
-  - High-elevation (`> 0 m`) topocentric observer sites (UI passes `elevationMeters = 0.0`).
   - Historical $\Delta T$ epochs outside 1987–2026.
   - Direct cross-checks against printed *Astronomical Almanac* tables.
 

@@ -2,11 +2,9 @@ package com.example.jainpanchang.astronomy
 
 import java.time.Instant
 import kotlin.math.asin
-import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.tan
 
 /**
  * Lunar apparent ecliptic and equatorial coordinates.
@@ -22,16 +20,13 @@ data class LunarCoordinates(
 )
 
 /**
- * Lunar position calculator implementing Meeus Ch. 47 (full Table 47.A/B 60-term series,
- * A1/A2/A3 corrections, eccentricity factor E, and nutation DeltaPsi) and rigorous
- * Meeus Ch. 40 topocentric parallax using WGS84 ellipsoid constants.
+ * Geocentric lunar position calculator implementing Meeus Ch. 47 (full Table 47.A/B 60-term series,
+ * A1/A2/A3 corrections, eccentricity factor E, and nutation DeltaPsi).
  */
 object LunarPosition {
 
-    // WGS84 ellipsoid constants
-    const val WGS84_EQUATORIAL_RADIUS_M = 6_378_137.0
+    // WGS84 equatorial radius (km) for horizontal parallax
     const val WGS84_EQUATORIAL_RADIUS_KM = 6378.137
-    const val WGS84_FLATTENING = 1.0 / 298.257223563
 
     private data class LonDistTerm(
         val d: Int,
@@ -274,53 +269,12 @@ object LunarPosition {
     }
 
     /**
-     * Computes geocentric or topocentric lunar coordinates at UT [instant].
-     *
-     * In [ObservationMode.TOPOCENTRIC], converts geocentric (lambda, beta) -> equatorial (alpha, delta),
-     * applies rigorous Meeus Ch. 40 parallax using WGS84 flattening and observer elevation, and
-     * converts topocentric (alpha', delta') back to apparent ecliptic (lambda', beta').
+     * Computes geocentric lunar coordinates at UT [instant].
      */
-    fun computePosition(
-        instant: Instant,
-        location: GeoLocation? = null,
-        mode: ObservationMode = ObservationMode.GEOCENTRIC
-    ): LunarCoordinates {
+    fun computePosition(instant: Instant): LunarCoordinates {
         val jdUt = JulianTime.toJulianDay(instant)
         val jde = JulianTime.utToTtJulianDay(jdUt)
-        val geo = computeGeocentric(jde)
-
-        if (mode == ObservationMode.GEOCENTRIC) {
-            return geo
-        }
-        val obs = requireNotNull(location) {
-            "GeoLocation is required when mode is ObservationMode.TOPOCENTRIC"
-        }
-
-        val nutation = SolarPosition.computeNutation(jde)
-        val lastDeg = JulianTime.localApparentSiderealTimeDeg(jdUt, obs.longitudeDeg)
-        val sinPi = (WGS84_EQUATORIAL_RADIUS_KM / geo.distanceKm).coerceIn(-1.0, 1.0)
-
-        val (raPrimeDeg, declPrimeDeg) = applyTopocentricParallax(
-            raDeg = geo.rightAscensionDeg,
-            declDeg = geo.declinationDeg,
-            sinPi = sinPi,
-            observerLatDeg = obs.latitudeDeg,
-            elevationMeters = obs.elevationMeters,
-            localApparentSiderealTimeDeg = lastDeg
-        )
-
-        val (lambdaPrimeDeg, betaPrimeDeg) = equatorialToEcliptic(
-            raDeg = raPrimeDeg,
-            declDeg = declPrimeDeg,
-            obliquityDeg = nutation.trueObliquityDeg
-        )
-
-        return geo.copy(
-            apparentLongitudeDeg = lambdaPrimeDeg,
-            latitudeDeg = betaPrimeDeg,
-            rightAscensionDeg = raPrimeDeg,
-            declinationDeg = declPrimeDeg
-        )
+        return computeGeocentric(jde)
     }
 
     /**
@@ -347,66 +301,5 @@ object LunarPosition {
         val raDeg = JulianTime.normalizeDegrees(Math.toDegrees(atan2(y, x)))
         val declDeg = Math.toDegrees(asin((sinBet * cosEps + cosBet * sinEps * sinLam).coerceIn(-1.0, 1.0)))
         return Pair(raDeg, declDeg)
-    }
-
-    /**
-     * Converts equatorial (alpha, delta) to ecliptic (lambda, beta) in degrees (Meeus Eq. 13.1, 13.2).
-     */
-    internal fun equatorialToEcliptic(
-        raDeg: Double,
-        declDeg: Double,
-        obliquityDeg: Double
-    ): Pair<Double, Double> {
-        val alp = Math.toRadians(raDeg)
-        val del = Math.toRadians(declDeg)
-        val eps = Math.toRadians(obliquityDeg)
-
-        val sinAlp = sin(alp)
-        val cosAlp = cos(alp)
-        val sinDel = sin(del)
-        val cosDel = cos(del)
-        val sinEps = sin(eps)
-        val cosEps = cos(eps)
-
-        val y = sinAlp * cosEps * cosDel + sinDel * sinEps
-        val x = cosAlp * cosDel
-        val lambdaDeg = JulianTime.normalizeDegrees(Math.toDegrees(atan2(y, x)))
-        val betaDeg = Math.toDegrees(asin((sinDel * cosEps - cosDel * sinEps * sinAlp).coerceIn(-1.0, 1.0)))
-        return Pair(lambdaDeg, betaDeg)
-    }
-
-    /**
-     * Rigorous Meeus Ch. 40 parallax correction (Eq. 40.2, 40.3) using WGS84 flattening and radius.
-     */
-    internal fun applyTopocentricParallax(
-        raDeg: Double,
-        declDeg: Double,
-        sinPi: Double,
-        observerLatDeg: Double,
-        elevationMeters: Double,
-        localApparentSiderealTimeDeg: Double
-    ): Pair<Double, Double> {
-        val phi = Math.toRadians(observerLatDeg)
-        val bOverA = 1.0 - WGS84_FLATTENING
-        val u = atan(bOverA * tan(phi))
-        val hOverA = elevationMeters / WGS84_EQUATORIAL_RADIUS_M
-
-        val rhoSinPhiPrime = bOverA * sin(u) + hOverA * sin(phi)
-        val rhoCosPhiPrime = cos(u) + hOverA * cos(phi)
-
-        val hRad = Math.toRadians(JulianTime.wrapSigned180(localApparentSiderealTimeDeg - raDeg))
-        val declRad = Math.toRadians(declDeg)
-        val sinDecl = sin(declRad)
-        val cosDecl = cos(declRad)
-
-        val denom = cosDecl - rhoCosPhiPrime * sinPi * cos(hRad)
-        val numAlpha = -rhoCosPhiPrime * sinPi * sin(hRad)
-        val deltaAlphaRad = atan2(numAlpha, denom)
-
-        val raPrimeDeg = JulianTime.normalizeDegrees(raDeg + Math.toDegrees(deltaAlphaRad))
-        val numDecl = (sinDecl - rhoSinPhiPrime * sinPi) * cos(deltaAlphaRad)
-        val declPrimeDeg = Math.toDegrees(atan2(numDecl, denom))
-
-        return Pair(raPrimeDeg, declPrimeDeg)
     }
 }

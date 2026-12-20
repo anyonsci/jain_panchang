@@ -10,12 +10,11 @@ import kotlin.math.cos
 import kotlin.math.floor
 
 /**
- * Complete month-level data for rendering a Jain tithi graph and daily Udaya tithis.
+ * Complete month-level data for rendering a geocentric Jain tithi graph and daily Udaya tithis.
  */
 data class MonthGraphData(
     val yearMonth: YearMonth,
     val location: GeoLocation,
-    val mode: ObservationMode,
     val samples: List<TithiSample>,
     val sunriseInstants: List<Instant?>,
     val sunriseTithis: List<SunriseTithiResult>,
@@ -23,22 +22,30 @@ data class MonthGraphData(
 )
 
 /**
- * Pure-Kotlin astronomical engine for spherical lunar-solar elongation, Udaya Tithi,
+ * Pure-Kotlin geocentric astronomical engine for ecliptic lunar-solar elongation, Udaya Tithi,
  * tithi boundary root-finding, and month-level tithi graph generation.
  */
 object TithiAstronomy {
 
-    private const val AU_IN_KM = 149_597_870.7
     private const val TRANSITION_BRACKET_STEP_SECONDS = 900L // 15 minutes
     private const val BISECTION_TOLERANCE_MILLIS = 100L
     private const val BISECTION_MAX_ITERATIONS = 30
 
     /**
-     * Computes spherical lunar-solar elongation E in [0.0, 360.0) using:
-     * cos(psi) = cos(betaMoon) * cos(deltaLambda), where deltaLambda = (lambdaMoon - lambdaSun) mod 360.
-     * For deltaLambda in [0, 180), E = psi; for deltaLambda in [180, 360), E = 360 - psi.
+     * Computes ecliptic lunar-solar elongation E = (lambdaMoon - lambdaSun) mod 360 in [0.0, 360.0).
      */
     fun computeElongationDeg(
+        lambdaMoonDeg: Double,
+        lambdaSunDeg: Double
+    ): Double = JulianTime.normalizeDegrees(lambdaMoonDeg - lambdaSunDeg)
+
+    /**
+     * Computes the spherical Sun-Observer-Target (S-O-T) angular separation in [0.0, 180.0] using:
+     * cos(psi) = cos(betaMoon) * cos(lambdaMoon - lambdaSun).
+     *
+     * Kept only as a separate NASA JPL Horizons "S-O-T" validation quantity, not for tithi elongation.
+     */
+    fun computeSphericalSotDeg(
         lambdaMoonDeg: Double,
         betaMoonDeg: Double,
         lambdaSunDeg: Double
@@ -46,54 +53,21 @@ object TithiAstronomy {
         val deltaLambda = JulianTime.normalizeDegrees(lambdaMoonDeg - lambdaSunDeg)
         val cosPsi = (cos(Math.toRadians(betaMoonDeg)) * cos(Math.toRadians(deltaLambda)))
             .coerceIn(-1.0, 1.0)
-        val psiDeg = Math.toDegrees(acos(cosPsi))
-        val rawElongation = if (deltaLambda < 180.0) psiDeg else 360.0 - psiDeg
-        return JulianTime.normalizeDegrees(rawElongation)
+        return Math.toDegrees(acos(cosPsi))
     }
 
     /**
-     * Computes Sun apparent ecliptic longitude (applying topocentric parallax when [mode] is TOPOCENTRIC)
-     * and Moon apparent ecliptic coordinates, returning elongation E in [0.0, 360.0).
+     * Computes geocentric Sun and Moon apparent ecliptic longitudes and returns
+     * elongation E = (lambdaMoon - lambdaSun) mod 360 in [0.0, 360.0).
      */
-    fun computeElongationAt(
-        instant: Instant,
-        location: GeoLocation? = null,
-        mode: ObservationMode = ObservationMode.GEOCENTRIC
-    ): Double {
+    fun computeElongationAt(instant: Instant): Double {
         val jdUt = JulianTime.toJulianDay(instant)
         val jde = JulianTime.utToTtJulianDay(jdUt)
         val sun = SolarPosition.computeSolarPosition(jde)
-        val moon = LunarPosition.computePosition(instant, location, mode)
-
-        val sunLambdaDeg = if (mode == ObservationMode.TOPOCENTRIC) {
-            val obs = requireNotNull(location) {
-                "GeoLocation is required when mode is ObservationMode.TOPOCENTRIC"
-            }
-            val lastDeg = JulianTime.localApparentSiderealTimeDeg(jdUt, obs.longitudeDeg)
-            val sinPiSun = (LunarPosition.WGS84_EQUATORIAL_RADIUS_KM / (sun.radiusVectorAu * AU_IN_KM))
-                .coerceIn(-1.0, 1.0)
-            val (raPrime, declPrime) = LunarPosition.applyTopocentricParallax(
-                raDeg = sun.rightAscensionDeg,
-                declDeg = sun.declinationDeg,
-                sinPi = sinPiSun,
-                observerLatDeg = obs.latitudeDeg,
-                elevationMeters = obs.elevationMeters,
-                localApparentSiderealTimeDeg = lastDeg
-            )
-            val (lambdaPrime, _) = LunarPosition.equatorialToEcliptic(
-                raDeg = raPrime,
-                declDeg = declPrime,
-                obliquityDeg = sun.trueObliquityDeg
-            )
-            lambdaPrime
-        } else {
-            sun.apparentLongitudeDeg
-        }
-
+        val moon = LunarPosition.computeGeocentric(jde)
         return computeElongationDeg(
             lambdaMoonDeg = moon.apparentLongitudeDeg,
-            betaMoonDeg = moon.latitudeDeg,
-            lambdaSunDeg = sunLambdaDeg
+            lambdaSunDeg = sun.apparentLongitudeDeg
         )
     }
 
@@ -130,8 +104,7 @@ object TithiAstronomy {
      */
     fun sunriseTithi(
         date: LocalDate,
-        location: GeoLocation,
-        mode: ObservationMode = ObservationMode.GEOCENTRIC
+        location: GeoLocation
     ): SunriseTithiResult {
         val sunriseUtc = SolarPosition.computeSunriseUtc(
             date = date,
@@ -139,7 +112,7 @@ object TithiAstronomy {
             longitudeDeg = location.longitudeDeg
         )
         val evalInstant = sunriseUtc ?: date.atTime(12, 0).atZone(location.zoneId()).toInstant()
-        val elongation = computeElongationAt(evalInstant, location, mode)
+        val elongation = computeElongationAt(evalInstant)
         val tithiValue = tithiValueFromElongation(elongation)
         val tithiNumber = tithiNumberFromElongation(elongation)
         return SunriseTithiResult(
@@ -153,7 +126,7 @@ object TithiAstronomy {
     }
 
     /**
-     * Finds all tithi boundary transitions in [startInclusive, endInclusive] using bracketing +
+     * Finds all geocentric tithi boundary transitions in [startInclusive, endInclusive] using bracketing +
      * bisection root-finding on wrapped (E - 12*k) to < 0.5 second accuracy, rounded to nearest second.
      *
      * Handles k = 0 (360 -> 0 deg boundary) and k = 15 (180 deg boundary) cleanly via wrapped signed
@@ -161,25 +134,20 @@ object TithiAstronomy {
      */
     fun findTithiTransitions(
         startInclusive: Instant,
-        endInclusive: Instant,
-        location: GeoLocation? = null,
-        mode: ObservationMode = ObservationMode.GEOCENTRIC
+        endInclusive: Instant
     ): List<TithiTransition> {
         require(!endInclusive.isBefore(startInclusive)) {
             "endInclusive ($endInclusive) must not be before startInclusive ($startInclusive)"
         }
-        require(mode == ObservationMode.GEOCENTRIC || location != null) {
-            "GeoLocation is required when mode is ObservationMode.TOPOCENTRIC"
-        }
 
         val transitions = mutableListOf<TithiTransition>()
         var t1 = startInclusive
-        var e1 = computeElongationAt(t1, location, mode)
+        var e1 = computeElongationAt(t1)
 
         while (t1.isBefore(endInclusive)) {
             val candidateNext = t1.plusSeconds(TRANSITION_BRACKET_STEP_SECONDS)
             val t2 = if (candidateNext.isAfter(endInclusive)) endInclusive else candidateNext
-            val e2 = computeElongationAt(t2, location, mode)
+            val e2 = computeElongationAt(t2)
 
             val isFirstBracket = t1 == startInclusive
             for (k in 0 until 30) {
@@ -200,9 +168,7 @@ object TithiAstronomy {
                 val transitionInstant = bisectTransitionInstant(
                     lowInstant = t1,
                     highInstant = t2,
-                    targetDeg = targetDeg,
-                    location = location,
-                    mode = mode
+                    targetDeg = targetDeg
                 )
 
                 if (!transitionInstant.isBefore(startInclusive) && !transitionInstant.isAfter(endInclusive)) {
@@ -230,9 +196,7 @@ object TithiAstronomy {
     private fun bisectTransitionInstant(
         lowInstant: Instant,
         highInstant: Instant,
-        targetDeg: Double,
-        location: GeoLocation?,
-        mode: ObservationMode
+        targetDeg: Double
     ): Instant {
         var lowMillis = lowInstant.toEpochMilli()
         var highMillis = highInstant.toEpochMilli()
@@ -240,7 +204,7 @@ object TithiAstronomy {
         for (i in 0 until BISECTION_MAX_ITERATIONS) {
             if (highMillis - lowMillis <= BISECTION_TOLERANCE_MILLIS) break
             val midMillis = (lowMillis + highMillis) ushr 1
-            val eMid = computeElongationAt(Instant.ofEpochMilli(midMillis), location, mode)
+            val eMid = computeElongationAt(Instant.ofEpochMilli(midMillis))
             val dMid = JulianTime.wrapSigned180(eMid - targetDeg)
             if (dMid < 0.0) {
                 lowMillis = midMillis
@@ -255,16 +219,15 @@ object TithiAstronomy {
     }
 
     /**
-     * Computes month-level graph data for [yearMonth] at [location] in [mode]:
+     * Computes geocentric month-level graph data for [yearMonth] at [location]:
      * - samples every [sampleStepMinutes] from 00:00 on the 1st of the month to 23:59 on the last day
      *   in the location's timezone (with [TithiSample.isHourly] = true at local top-of-hour points),
      * - daily sunrise instants and Udaya Tithi results for each day of the month,
-     * - exact tithi boundary transitions within the month.
+     * - exact geocentric tithi boundary transitions within the month.
      */
     fun computeMonthGraphData(
         yearMonth: YearMonth,
         location: GeoLocation,
-        mode: ObservationMode = ObservationMode.GEOCENTRIC,
         sampleStepMinutes: Int = 10
     ): MonthGraphData {
         require(sampleStepMinutes > 0) { "sampleStepMinutes must be positive, was $sampleStepMinutes" }
@@ -279,7 +242,7 @@ object TithiAstronomy {
         while (!current.isAfter(endSampleInstant)) {
             val zdt = ZonedDateTime.ofInstant(current, zoneId)
             val isHourly = zdt.minute == 0 && zdt.second == 0
-            val elongation = computeElongationAt(current, location, mode)
+            val elongation = computeElongationAt(current)
             val tithiValue = tithiValueFromElongation(elongation)
             val tithiNumber = tithiNumberFromElongation(elongation)
             samples.add(
@@ -296,20 +259,17 @@ object TithiAstronomy {
 
         val daysInMonth = yearMonth.lengthOfMonth()
         val sunriseResults = (1..daysInMonth).map { day ->
-            sunriseTithi(yearMonth.atDay(day), location, mode)
+            sunriseTithi(yearMonth.atDay(day), location)
         }
         val sunriseInstants = sunriseResults.map { it.sunriseUtc }
         val transitions = findTithiTransitions(
             startInclusive = startInstant,
-            endInclusive = endTransitionInstant,
-            location = location,
-            mode = mode
+            endInclusive = endTransitionInstant
         )
 
         return MonthGraphData(
             yearMonth = yearMonth,
             location = location,
-            mode = mode,
             samples = samples,
             sunriseInstants = sunriseInstants,
             sunriseTithis = sunriseResults,

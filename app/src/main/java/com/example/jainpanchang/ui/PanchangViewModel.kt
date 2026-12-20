@@ -7,7 +7,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.jainpanchang.astronomy.GeoLocation
 import com.example.jainpanchang.astronomy.MonthGraphData
-import com.example.jainpanchang.astronomy.ObservationMode
 import com.example.jainpanchang.astronomy.TithiAstronomy
 import com.example.jainpanchang.data.*
 import com.example.jainpanchang.widget.PanchangWidgetUpdater
@@ -71,9 +70,6 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
 
-    private val _observationMode = MutableStateFlow(ObservationMode.GEOCENTRIC)
-    val observationMode: StateFlow<ObservationMode> = _observationMode.asStateFlow()
-
     val savedCustomLocations: StateFlow<List<UserLocation>> = locationStore.customLocationsFlow
         .stateIn(
             scope = viewModelScope,
@@ -133,11 +129,10 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
     @OptIn(ExperimentalCoroutinesApi::class)
     val monthGraphData: StateFlow<MonthGraphData?> = combine(
         _currentMonthDate,
-        currentLocation.filterNotNull(),
-        _observationMode
-    ) { monthDate, location, mode ->
-        Triple(monthDate, location, mode)
-    }.mapLatest { (monthDate, location, mode) ->
+        currentLocation.filterNotNull()
+    ) { monthDate, location ->
+        Pair(monthDate, location)
+    }.mapLatest { (monthDate, location) ->
         withContext(Dispatchers.Default) {
             TithiAstronomy.computeMonthGraphData(
                 yearMonth = YearMonth.from(monthDate),
@@ -146,8 +141,7 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
                     longitudeDeg = location.longitude,
                     elevationMeters = 0.0,
                     timezoneId = location.timezone
-                ),
-                mode = mode
+                )
             )
         }
     }.stateIn(
@@ -155,10 +149,6 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = null
     )
-
-    fun setObservationMode(mode: ObservationMode) {
-        _observationMode.value = mode
-    }
 
     fun openSettings() {
         _isSettingsOpen.value = true

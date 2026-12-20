@@ -5,14 +5,6 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * Observation reference frame for lunar position and tithi calculations.
- */
-enum class ObservationMode {
-    GEOCENTRIC,
-    TOPOCENTRIC
-}
-
-/**
  * Geographic coordinates and timezone for an observer on Earth.
  */
 data class GeoLocation(

@@ -89,101 +89,83 @@ class TithiAstronomyTest {
     }
 
     @Test
-    fun `matches NASA JPL Horizons DE441 geocentric and topocentric reference values`() {
+    fun `matches NASA JPL Horizons DE441 geocentric reference values`() {
         data class HorizonsCase(
             val label: String,
             val instant: Instant,
-            val mode: ObservationMode,
-            val location: GeoLocation?,
             val expectedMoonLon: Double,
             val expectedMoonLat: Double,
-            val expectedElongation: Double,
-            val expectedSunLon: Double?
+            val expectedSot: Double,
+            val expectedSunLon: Double
         )
 
         val cases = listOf(
             HorizonsCase(
                 label = "2026-06-01 00:00 UT Geocentric",
                 instant = Instant.parse("2026-06-01T00:00:00Z"),
-                mode = ObservationMode.GEOCENTRIC,
-                location = null,
                 expectedMoonLon = 257.4787202,
                 expectedMoonLat = -4.8482923,
-                expectedElongation = 171.5406,
+                expectedSot = 171.5406,
                 expectedSunLon = 70.5383000
             ),
             HorizonsCase(
                 label = "2026-06-15 00:00 UT Geocentric (near New Moon)",
                 instant = Instant.parse("2026-06-15T00:00:00Z"),
-                mode = ObservationMode.GEOCENTRIC,
-                location = null,
                 expectedMoonLon = 82.1979687,
                 expectedMoonLat = 4.7379043,
-                expectedElongation = 5.0453,
+                expectedSot = 5.0453,
                 expectedSunLon = 83.9346096
             ),
             HorizonsCase(
                 label = "2026-06-30 00:00 UT Geocentric (near Full Moon)",
                 instant = Instant.parse("2026-06-30T00:00:00Z"),
-                mode = ObservationMode.GEOCENTRIC,
-                location = null,
                 expectedMoonLon = 278.2747794,
                 expectedMoonLat = -4.0548397,
-                expectedElongation = 175.9450,
+                expectedSot = 175.9450,
                 expectedSunLon = 98.2495595
             ),
             HorizonsCase(
                 label = "2024-06-09 09:00 UT Geocentric",
                 instant = Instant.parse("2024-06-09T09:00:00Z"),
-                mode = ObservationMode.GEOCENTRIC,
-                location = null,
                 expectedMoonLon = 114.4012713,
                 expectedMoonLat = 4.9611715,
-                expectedElongation = 35.6808,
+                expectedSot = 35.6808,
                 expectedSunLon = 79.0216563
             ),
             HorizonsCase(
                 label = "2026-12-11 06:00 UT Geocentric",
                 instant = Instant.parse("2026-12-11T06:00:00Z"),
-                mode = ObservationMode.GEOCENTRIC,
-                location = null,
                 expectedMoonLon = 283.2459659,
                 expectedMoonLat = -3.2012965,
-                expectedElongation = 24.2487,
+                expectedSot = 24.2487,
                 expectedSunLon = 259.1976886
-            ),
-            HorizonsCase(
-                label = "2026-12-11 06:00 UT Topocentric Mumbai",
-                instant = Instant.parse("2026-12-11T06:00:00Z"),
-                mode = ObservationMode.TOPOCENTRIC,
-                location = mumbai,
-                expectedMoonLon = 283.7610907,
-                expectedMoonLat = -3.8000578,
-                expectedElongation = 24.8373,
-                expectedSunLon = null
             )
         )
 
         for (c in cases) {
-            val moon = LunarPosition.computePosition(c.instant, c.location, c.mode)
+            val moon = LunarPosition.computePosition(c.instant)
             val sun = SolarPosition.computeSolarPosition(c.instant)
-            val elongation = TithiAstronomy.computeElongationAt(c.instant, c.location, c.mode)
-
-            // Horizons S-O-T is the spherical angular separation in [0, 180]
-            val sot = if (elongation <= 180.0) elongation else 360.0 - elongation
+            val elongation = TithiAstronomy.computeElongationAt(c.instant)
+            val expectedElongation = JulianTime.normalizeDegrees(
+                moon.apparentLongitudeDeg - sun.apparentLongitudeDeg
+            )
+            // Horizons S-O-T is a separate spherical angular separation validation quantity in [0, 180]
+            val sot = TithiAstronomy.computeSphericalSotDeg(
+                lambdaMoonDeg = moon.apparentLongitudeDeg,
+                betaMoonDeg = moon.latitudeDeg,
+                lambdaSunDeg = sun.apparentLongitudeDeg
+            )
 
             val moonLonErr = abs(JulianTime.wrapSigned180(moon.apparentLongitudeDeg - c.expectedMoonLon))
             val moonLatErr = abs(moon.latitudeDeg - c.expectedMoonLat)
-            val sotErr = abs(sot - c.expectedElongation)
+            val sunLonErr = abs(JulianTime.wrapSigned180(sun.apparentLongitudeDeg - c.expectedSunLon))
+            val sotErr = abs(sot - c.expectedSot)
 
+            assertEquals(expectedElongation, elongation, 1e-12)
             assertTrue("${c.label} Moon lon err=$moonLonErr deg", moonLonErr < 0.005)
             assertTrue("${c.label} Moon lat err=$moonLatErr deg", moonLatErr < 0.005)
+            assertTrue("${c.label} Sun lon err=$sunLonErr deg", sunLonErr < 0.008)
             assertTrue("${c.label} S-O-T err=$sotErr deg", sotErr < 0.008)
-
-            if (c.expectedSunLon != null) {
-                val sunLonErr = abs(JulianTime.wrapSigned180(sun.apparentLongitudeDeg - c.expectedSunLon))
-                assertTrue("${c.label} Sun lon err=$sunLonErr deg", sunLonErr < 0.008)
-            }
         }
     }
 
@@ -227,22 +209,29 @@ class TithiAstronomyTest {
     }
 
     @Test
-    fun `beta meaningfully changes elongation near New Moon and Full Moon`() {
+    fun `spherical S-O-T differs from ecliptic elongation near New Moon and Full Moon`() {
         val newMoonInst = Instant.parse("2026-06-15T00:00:00Z")
         val moonNm = LunarPosition.computePosition(newMoonInst)
         val sunNm = SolarPosition.computeSolarPosition(newMoonInst)
-        val eWithBetaNm = TithiAstronomy.computeElongationDeg(
+        val eNm = TithiAstronomy.computeElongationDeg(
+            moonNm.apparentLongitudeDeg,
+            sunNm.apparentLongitudeDeg
+        )
+        assertEquals(
+            JulianTime.normalizeDegrees(moonNm.apparentLongitudeDeg - sunNm.apparentLongitudeDeg),
+            eNm,
+            1e-12
+        )
+        val sotWithBetaNm = TithiAstronomy.computeSphericalSotDeg(
             moonNm.apparentLongitudeDeg,
             moonNm.latitudeDeg,
             sunNm.apparentLongitudeDeg
         )
-        val eNoBetaNm = TithiAstronomy.computeElongationDeg(
+        val sotNoBetaNm = TithiAstronomy.computeSphericalSotDeg(
             moonNm.apparentLongitudeDeg,
             0.0,
             sunNm.apparentLongitudeDeg
         )
-        val sotWithBetaNm = if (eWithBetaNm <= 180.0) eWithBetaNm else 360.0 - eWithBetaNm
-        val sotNoBetaNm = if (eNoBetaNm <= 180.0) eNoBetaNm else 360.0 - eNoBetaNm
         assertTrue(
             "Expected beta to change near-New-Moon S-O-T by > 2 deg (with=$sotWithBetaNm, without=$sotNoBetaNm)",
             abs(sotWithBetaNm - sotNoBetaNm) > 2.0
@@ -251,18 +240,25 @@ class TithiAstronomyTest {
         val fullMoonInst = Instant.parse("2026-06-30T00:00:00Z")
         val moonFm = LunarPosition.computePosition(fullMoonInst)
         val sunFm = SolarPosition.computeSolarPosition(fullMoonInst)
-        val eWithBetaFm = TithiAstronomy.computeElongationDeg(
+        val eFm = TithiAstronomy.computeElongationDeg(
+            moonFm.apparentLongitudeDeg,
+            sunFm.apparentLongitudeDeg
+        )
+        assertEquals(
+            JulianTime.normalizeDegrees(moonFm.apparentLongitudeDeg - sunFm.apparentLongitudeDeg),
+            eFm,
+            1e-12
+        )
+        val sotWithBetaFm = TithiAstronomy.computeSphericalSotDeg(
             moonFm.apparentLongitudeDeg,
             moonFm.latitudeDeg,
             sunFm.apparentLongitudeDeg
         )
-        val eNoBetaFm = TithiAstronomy.computeElongationDeg(
+        val sotNoBetaFm = TithiAstronomy.computeSphericalSotDeg(
             moonFm.apparentLongitudeDeg,
             0.0,
             sunFm.apparentLongitudeDeg
         )
-        val sotWithBetaFm = if (eWithBetaFm <= 180.0) eWithBetaFm else 360.0 - eWithBetaFm
-        val sotNoBetaFm = if (eNoBetaFm <= 180.0) eNoBetaFm else 360.0 - eNoBetaFm
         assertTrue(
             "Expected beta to change near-Full-Moon S-O-T by > 2 deg (with=$sotWithBetaFm, without=$sotNoBetaFm)",
             abs(sotWithBetaFm - sotNoBetaFm) > 2.0
@@ -270,7 +266,7 @@ class TithiAstronomyTest {
     }
 
     @Test
-    fun `elongation bounds, tithi labels, sunrise tithi, transitions, and topocentric differences hold`() {
+    fun `elongation bounds, tithi labels, sunrise tithi, and transitions hold`() {
         for (t in 1..15) {
             assertEquals("Sud $t", TithiAstronomy.formatTithiLabel(t))
         }
@@ -279,8 +275,7 @@ class TithiAstronomyTest {
         }
 
         val ym = YearMonth.of(2026, 6)
-        val geoGraph = TithiAstronomy.computeMonthGraphData(ym, mumbai, ObservationMode.GEOCENTRIC, sampleStepMinutes = 10)
-        val topoGraph = TithiAstronomy.computeMonthGraphData(ym, mumbai, ObservationMode.TOPOCENTRIC, sampleStepMinutes = 10)
+        val geoGraph = TithiAstronomy.computeMonthGraphData(ym, mumbai, sampleStepMinutes = 10)
 
         assertEquals(30, geoGraph.sunriseInstants.size)
         assertEquals(30, geoGraph.sunriseTithis.size)
@@ -289,7 +284,7 @@ class TithiAstronomyTest {
         // Verify standalone sunriseTithi matches graph entry
         val sampleDay = LocalDate.of(2026, 6, 15)
         assertEquals(
-            TithiAstronomy.sunriseTithi(sampleDay, mumbai, ObservationMode.GEOCENTRIC),
+            TithiAstronomy.sunriseTithi(sampleDay, mumbai),
             geoGraph.sunriseTithis[14]
         )
 
@@ -309,52 +304,31 @@ class TithiAstronomyTest {
             assertTrue("tithiNumber out of 1..30: ${s.tithiNumber}", s.tithiNumber in 1..30)
         }
 
-        // Root-finding accuracy verification (geocentric and topocentric)
+        // Root-finding accuracy verification across all boundaries including k=0 and k=15
         assertTrue("Expected ~28-32 transitions in a month, got ${geoGraph.transitions.size}", geoGraph.transitions.size in 27..33)
         assertTrue("Expected k=0 transition in June 2026", geoGraph.transitions.any { it.k == 0 })
         assertTrue("Expected k=15 transition in June 2026", geoGraph.transitions.any { it.k == 15 })
 
-        for ((graph, mode) in listOf(geoGraph to ObservationMode.GEOCENTRIC, topoGraph to ObservationMode.TOPOCENTRIC)) {
-            for (tr in graph.transitions) {
-                val targetDeg = tr.k * 12.0
-                val eBefore = TithiAstronomy.computeElongationAt(tr.instant.minusSeconds(1), mumbai, mode)
-                val eAt = TithiAstronomy.computeElongationAt(tr.instant, mumbai, mode)
-                val eAfter = TithiAstronomy.computeElongationAt(tr.instant.plusSeconds(1), mumbai, mode)
+        for (tr in geoGraph.transitions) {
+            val targetDeg = tr.k * 12.0
+            val eBefore = TithiAstronomy.computeElongationAt(tr.instant.minusSeconds(1))
+            val eAt = TithiAstronomy.computeElongationAt(tr.instant)
+            val eAfter = TithiAstronomy.computeElongationAt(tr.instant.plusSeconds(1))
 
-                val dBefore = JulianTime.wrapSigned180(eBefore - targetDeg)
-                val dAt = JulianTime.wrapSigned180(eAt - targetDeg)
-                val dAfter = JulianTime.wrapSigned180(eAfter - targetDeg)
+            val dBefore = JulianTime.wrapSigned180(eBefore - targetDeg)
+            val dAt = JulianTime.wrapSigned180(eAt - targetDeg)
+            val dAfter = JulianTime.wrapSigned180(eAfter - targetDeg)
 
-                assertTrue(
-                    "[$mode] Transition k=${tr.k} at ${tr.instant} did not bracket sign change within 1s: dBefore=$dBefore, dAfter=$dAfter",
-                    dBefore <= 0.0 && dAfter >= 0.0
-                )
-                assertEquals(tr.fromTithi, TithiAstronomy.tithiNumberFromElongation(eBefore))
-                assertEquals(tr.toTithi, TithiAstronomy.tithiNumberFromElongation(eAfter))
-
-                if (tr.k != 0 && tr.k != 15) {
-                    assertTrue(
-                        "[$mode] Continuous transition k=${tr.k} error too large: |dAt|=${abs(dAt)} deg",
-                        abs(dAt) < 0.001
-                    )
-                }
-            }
+            assertTrue(
+                "Transition k=${tr.k} at ${tr.instant} did not bracket sign change within 1s: dBefore=$dBefore, dAfter=$dAfter",
+                dBefore <= 0.0 && dAfter >= 0.0
+            )
+            assertEquals(tr.fromTithi, TithiAstronomy.tithiNumberFromElongation(eBefore))
+            assertEquals(tr.toTithi, TithiAstronomy.tithiNumberFromElongation(eAfter))
+            assertTrue(
+                "Transition k=${tr.k} error too large: |dAt|=${abs(dAt)} deg",
+                abs(dAt) < 0.001
+            )
         }
-
-        // Topocentric vs Geocentric differ measurably
-        val geoT0 = geoGraph.transitions.first()
-        val topoT0 = topoGraph.transitions.first { it.k == geoT0.k }
-        val topoGeoDiffSec = abs(Duration.between(geoT0.instant, topoT0.instant).seconds)
-        assertTrue("Expected measurable topocentric vs geocentric shift (> 60s), got ${topoGeoDiffSec}s", topoGeoDiffSec > 60L)
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `topocentric mode without GeoLocation throws IllegalArgumentException`() {
-        TithiAstronomy.findTithiTransitions(
-            startInclusive = Instant.parse("2026-06-01T00:00:00Z"),
-            endInclusive = Instant.parse("2026-06-02T00:00:00Z"),
-            location = null,
-            mode = ObservationMode.TOPOCENTRIC
-        )
     }
 }
