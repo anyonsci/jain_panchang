@@ -326,16 +326,26 @@ class BeTithiIntegrationTest {
     @Test
     fun viewModel_updateTithiCalculationMode_updatesStateDetailsAndWidgetSnapshot() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
+        LocationStore(context).saveTithiCalculationMode(TithiCalculationMode.UDAYA)
         val viewModel = PanchangViewModel(app)
         viewModel.setFixedDateForTesting(LocalDate.of(2026, 6, 15))
         viewModel.currentLocation.filterNotNull().first()
 
-        assertEquals(TithiCalculationMode.UDAYA, viewModel.tithiCalculationMode.value)
+        assertEquals(
+            TithiCalculationMode.UDAYA,
+            viewModel.tithiCalculationMode.first { it == TithiCalculationMode.UDAYA }
+        )
 
         viewModel.updateTithiCalculationMode(TithiCalculationMode.BE_TITHI)
         val details = viewModel.selectedDayDetails.filterNotNull()
             .first { it.calculationMode == TithiCalculationMode.BE_TITHI }
         assertEquals(TithiCalculationMode.BE_TITHI, details.calculationMode)
+
+        // Wait for the async DataStore write initiated by updateTithiCalculationMode before reading widget state
+        assertEquals(
+            TithiCalculationMode.BE_TITHI,
+            LocationStore(context).tithiCalculationModeFlow.first { it == TithiCalculationMode.BE_TITHI }
+        )
 
         val snapshot = PanchangWidgetUpdater.loadSnapshotWithTimeout(context)
         assertEquals(TithiCalculationMode.BE_TITHI, snapshot.tithiMode)
