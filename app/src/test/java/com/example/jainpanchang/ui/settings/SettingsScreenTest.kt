@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.example.jainpanchang.data.LocationStore
 import com.example.jainpanchang.data.TithiCalculationMode
 import com.example.jainpanchang.data.dataStore
 import com.example.jainpanchang.theme.JainPanchangTheme
@@ -20,6 +21,7 @@ import com.example.jainpanchang.ui.PanchangViewModel
 import androidx.datastore.preferences.core.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -52,6 +54,8 @@ class SettingsScreenTest {
 
     @After
     fun tearDown() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        runBlocking { app.dataStore.edit { it.clear() } }
         Dispatchers.resetMain()
     }
 
@@ -105,6 +109,9 @@ class SettingsScreenTest {
         // Toggle Be-Tithi immediately
         composeTestRule.onNodeWithText("Be-Tithi").performClick()
         assertEquals(TithiCalculationMode.BE_TITHI, viewModel.tithiCalculationMode.value)
+        runBlocking {
+            LocationStore(app).tithiCalculationModeFlow.first { it == TithiCalculationMode.BE_TITHI }
+        }
 
         // Contextual Save bar appears only after selecting a different city
         assertTrue(composeTestRule.onAllNodesWithText("Save Delhi").fetchSemanticsNodes().isEmpty())
@@ -114,5 +121,8 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Save Delhi").assertIsDisplayed()
         composeTestRule.onNodeWithText("Save Delhi").performClick()
         assertTrue(backCalled)
+        runBlocking {
+            LocationStore(app).locationFlow.first { it.cityName == "Delhi" }
+        }
     }
 }

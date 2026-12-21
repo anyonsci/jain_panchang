@@ -117,6 +117,7 @@ class MonthGraphUiTest {
             composeTestRule.onAllNodesWithText("Tithi Graph").fetchSemanticsNodes().isNotEmpty() &&
                 composeTestRule.onAllNodesWithText("Mumbai").fetchSemanticsNodes().isNotEmpty() &&
                 composeTestRule.onAllNodesWithText(expectedMonth).fetchSemanticsNodes().isNotEmpty() &&
+                composeTestRule.onAllNodesWithText("Udaya Tithis (30)").fetchSemanticsNodes().isNotEmpty() &&
                 viewModel.monthGraphData.value != null
         }
 
