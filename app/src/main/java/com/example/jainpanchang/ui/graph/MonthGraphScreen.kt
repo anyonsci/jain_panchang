@@ -86,7 +86,6 @@ import com.example.jainpanchang.theme.DeepSpiritualBlue
 import com.example.jainpanchang.theme.SaffronGold
 import com.example.jainpanchang.theme.WarmAmber
 import com.example.jainpanchang.ui.PanchangViewModel
-import com.example.jainpanchang.ui.main.LocationSettingsDialog
 import com.example.jainpanchang.ui.main.MonthYearPickerDialog
 import java.time.Instant
 import java.time.ZoneId
@@ -102,14 +101,12 @@ private val SunriseDottedColor = Color(0xFFEA580C)
 fun MonthGraphScreen(
     onBack: () -> Unit,
     viewModel: PanchangViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSettings: () -> Unit = {}
 ) {
     val location by viewModel.currentLocation.collectAsStateWithLifecycle()
     val currentMonthDate by viewModel.currentMonthDate.collectAsStateWithLifecycle()
     val monthGraphData by viewModel.monthGraphData.collectAsStateWithLifecycle()
-    val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
-    val savedCustomLocations by viewModel.savedCustomLocations.collectAsStateWithLifecycle()
-    val tithiCalculationMode by viewModel.tithiCalculationMode.collectAsStateWithLifecycle()
 
     var showMonthYearPicker by remember { mutableStateOf(false) }
 
@@ -151,7 +148,7 @@ fun MonthGraphScreen(
                             .padding(end = 8.dp)
                             .clip(RoundedCornerShape(20.dp))
                             .background(SaffronGold.copy(alpha = 0.12f))
-                            .clickable { viewModel.openSettings() }
+                            .clickable { onOpenSettings() }
                             .padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -275,20 +272,6 @@ fun MonthGraphScreen(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-        }
-
-        if (isSettingsOpen) {
-            LocationSettingsDialog(
-                currentLocation = nonNullLocation,
-                predefinedCities = viewModel.predefinedCities,
-                savedCustomLocations = savedCustomLocations,
-                tithiCalculationMode = tithiCalculationMode,
-                onTithiModeChange = { mode -> viewModel.updateTithiCalculationMode(mode) },
-                onDismiss = { viewModel.closeSettings() },
-                onSave = { newLoc -> viewModel.updateLocation(newLoc, isCustom = false) },
-                onSaveCustom = { newLoc -> viewModel.updateLocation(newLoc, isCustom = true) },
-                onDeleteCustomLocation = { loc -> viewModel.removeCustomLocation(loc) }
-            )
         }
 
         if (showMonthYearPicker) {

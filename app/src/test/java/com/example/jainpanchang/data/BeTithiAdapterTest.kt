@@ -109,14 +109,16 @@ class BeTithiAdapterTest {
         assertEquals("Sud 13", result[0].secondaryTithiLabel)
         assertFalse(result[0].isParva)
 
-        // Day 1 receives Sud 14 shifted earlier
+        // Day 1 receives Sud 14 shifted earlier (Parva priority AND highlighted)
         assertEquals("Jeth Sud 14", result[1].jainTithi)
         assertTrue(result[1].isParva)
+        assertTrue(BeTithiAdapter.isHighlightedForMode(result[1], TithiCalculationMode.BE_TITHI))
         assertEquals("Jeth Sud 13", result[1].originalUdayaTithi)
 
-        // Day 2 receives Kshay Sud 15 cleanly
+        // Day 2 receives Kshay Sud 15 cleanly (Parva priority kept for separation, NOT highlighted)
         assertEquals("Jeth Sud 15", result[2].jainTithi)
         assertTrue(result[2].isParva)
+        assertFalse(BeTithiAdapter.isHighlightedForMode(result[2], TithiCalculationMode.BE_TITHI))
         assertEquals("Jeth Sud 14", result[2].originalUdayaTithi)
         assertEquals(listOf(kshaySud15), result[2].kshayTithiRanges)
 
@@ -153,8 +155,10 @@ class BeTithiAdapterTest {
         assertEquals("Vad 13", result[0].secondaryTithiLabel)
         assertEquals("Jeth Vad 14", result[1].jainTithi)
         assertTrue(result[1].isParva)
+        assertTrue(BeTithiAdapter.isHighlightedForMode(result[1], TithiCalculationMode.BE_TITHI))
         assertEquals("Jeth Vad 30", result[2].jainTithi)
         assertTrue(result[2].isParva)
+        assertFalse(BeTithiAdapter.isHighlightedForMode(result[2], TithiCalculationMode.BE_TITHI))
         assertEquals("Ashadh Sud 1", result[3].jainTithi)
     }
 

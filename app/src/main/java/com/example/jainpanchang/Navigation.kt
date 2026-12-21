@@ -12,6 +12,7 @@ import androidx.navigation3.ui.NavDisplay
 import com.example.jainpanchang.ui.PanchangViewModel
 import com.example.jainpanchang.ui.graph.MonthGraphScreen
 import com.example.jainpanchang.ui.main.MainScreen
+import com.example.jainpanchang.ui.settings.SettingsScreen
 
 @Composable
 fun MainNavigation() {
@@ -32,6 +33,14 @@ fun MainNavigation() {
         }
         entry<MonthGraph> {
           MonthGraphScreen(
+            onBack = { backStack.removeLastOrNull() },
+            onOpenSettings = { backStack.add(Settings) },
+            viewModel = viewModel,
+            modifier = Modifier.safeDrawingPadding()
+          )
+        }
+        entry<Settings> {
+          SettingsScreen(
             onBack = { backStack.removeLastOrNull() },
             viewModel = viewModel,
             modifier = Modifier.safeDrawingPadding()

@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import com.example.jainpanchang.R
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,8 +40,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.example.jainpanchang.MonthGraph
+import com.example.jainpanchang.Settings
 import com.example.jainpanchang.data.TithiCalculationMode
-import com.example.jainpanchang.data.UserLocation
 import com.example.jainpanchang.data.DayDetails
 import com.example.jainpanchang.theme.DeepSpiritualBlue
 import com.example.jainpanchang.theme.SaffronGold
@@ -52,7 +50,6 @@ import com.example.jainpanchang.ui.PanchangViewModel
 import com.example.jainpanchang.ui.CalendarDay
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.TimeZone
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,8 +62,6 @@ fun MainScreen(
     val currentMonthDate by viewModel.currentMonthDate.collectAsStateWithLifecycle()
     val calendarDays by viewModel.calendarDays.collectAsStateWithLifecycle()
     val selectedDayDetails by viewModel.selectedDayDetails.collectAsStateWithLifecycle()
-    val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
-    val savedCustomLocations by viewModel.savedCustomLocations.collectAsStateWithLifecycle()
     val tithiCalculationMode by viewModel.tithiCalculationMode.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -107,7 +102,7 @@ fun MainScreen(
                     )
                 },
                 actions = {
-                    IconButton(onClick = { viewModel.openSettings() }) {
+                    IconButton(onClick = { onItemClick(Settings) }) {
                         Icon(
                             imageVector = Icons.Default.Settings,
                             contentDescription = "Settings",
@@ -147,7 +142,7 @@ fun MainScreen(
                     modifier = Modifier
                         .clip(RoundedCornerShape(30.dp))
                         .background(SaffronGold.copy(alpha = 0.1f))
-                        .clickable { viewModel.openSettings() }
+                        .clickable { onItemClick(Settings) }
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center
@@ -327,21 +322,6 @@ fun MainScreen(
                         fontSize = 14.sp
                     )
                 }
-            }
-
-            // Location & Calculation Mode Settings Dialog
-            if (isSettingsOpen) {
-                LocationSettingsDialog(
-                    currentLocation = nonNullLocation,
-                    predefinedCities = viewModel.predefinedCities,
-                    savedCustomLocations = savedCustomLocations,
-                    tithiCalculationMode = tithiCalculationMode,
-                    onTithiModeChange = { mode -> viewModel.updateTithiCalculationMode(mode) },
-                    onDismiss = { viewModel.closeSettings() },
-                    onSave = { newLoc -> viewModel.updateLocation(newLoc, isCustom = false) },
-                    onSaveCustom = { newLoc -> viewModel.updateLocation(newLoc, isCustom = true) },
-                    onDeleteCustomLocation = { loc -> viewModel.removeCustomLocation(loc) }
-                )
             }
 
             // Daily Details Bottom Sheet
@@ -992,374 +972,6 @@ fun ChoghadiyaSlotRow(
                         color = slotColor
                     )
                 }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun LocationSettingsDialog(
-    currentLocation: UserLocation,
-    predefinedCities: List<UserLocation>,
-    savedCustomLocations: List<UserLocation> = emptyList(),
-    tithiCalculationMode: TithiCalculationMode = TithiCalculationMode.UDAYA,
-    onTithiModeChange: (TithiCalculationMode) -> Unit = {},
-    onDismiss: () -> Unit,
-    onSave: (UserLocation) -> Unit,
-    onSaveCustom: (UserLocation) -> Unit = onSave,
-    onDeleteCustomLocation: (UserLocation) -> Unit = {}
-) {
-    val isCurrentCustom = remember(currentLocation, predefinedCities) {
-        predefinedCities.none { it.cityName == currentLocation.cityName }
-    }
-    var isCustomMode by remember { mutableStateOf(false) }
-    var selectedCity by remember { mutableStateOf<UserLocation?>(null) }
-
-    var customName by remember { mutableStateOf(if (isCurrentCustom) currentLocation.cityName else "") }
-    var customLat by remember { mutableStateOf(if (isCurrentCustom) currentLocation.latitude.toString() else "") }
-    var customLng by remember { mutableStateOf(if (isCurrentCustom) currentLocation.longitude.toString() else "") }
-    var customTimezone by remember { mutableStateOf(if (isCurrentCustom) currentLocation.timezone else "Asia/Kolkata") }
-
-    var searchFilter by remember { mutableStateOf("") }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-                .shadow(8.dp, shape = RoundedCornerShape(24.dp)),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp)
-                    .heightIn(max = 600.dp)
-            ) {
-                Text(
-                    text = "Settings",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = DeepSpiritualBlue
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Calendar Calculation Mode Toggle (Ek-Tithi vs Be-Tithi)
-                Text(
-                    text = "CALENDAR CALCULATION MODE",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                TithiModeToggleRow(
-                    selectedMode = tithiCalculationMode,
-                    onSelectMode = onTithiModeChange
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "${tithiCalculationMode.displayName} — ${tithiCalculationMode.description}",
-                    fontSize = 11.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                )
-
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "LOCATION",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.sp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                TabRow(
-                    selectedTabIndex = if (isCustomMode) 1 else 0,
-                    containerColor = Color.Transparent,
-                    contentColor = SaffronGold,
-                    indicator = { tabPositions ->
-                        TabRowDefaults.SecondaryIndicator(
-                            modifier = Modifier.tabIndicatorOffset(tabPositions[if (isCustomMode) 1 else 0]),
-                            color = SaffronGold
-                        )
-                    }
-                ) {
-                    Tab(
-                        selected = !isCustomMode,
-                        onClick = { isCustomMode = false },
-                        text = { Text("Search Cities", fontWeight = FontWeight.Bold) }
-                    )
-                    Tab(
-                        selected = isCustomMode,
-                        onClick = { isCustomMode = true },
-                        text = { Text("Custom Coordinates", fontWeight = FontWeight.Bold) }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(20.dp))
-
-                Box(modifier = Modifier.weight(1f)) {
-                    if (!isCustomMode) {
-                        Column {
-                            OutlinedTextField(
-                                value = searchFilter,
-                                onValueChange = { searchFilter = it },
-                                placeholder = { Text("Search major cities...") },
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = SaffronGold,
-                                    focusedLabelColor = SaffronGold
-                                )
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            val filteredCustomCities = remember(searchFilter, savedCustomLocations) {
-                                if (searchFilter.isBlank()) savedCustomLocations
-                                else savedCustomLocations.filter { it.cityName.contains(searchFilter, ignoreCase = true) }
-                            }
-                            val filteredCities = remember(searchFilter, predefinedCities) {
-                                if (searchFilter.isBlank()) predefinedCities
-                                else predefinedCities.filter { it.cityName.contains(searchFilter, ignoreCase = true) }
-                            }
-
-                            LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                                if (filteredCustomCities.isNotEmpty()) {
-                                    item {
-                                        Text(
-                                            text = "Saved Locations",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = SaffronGold,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                    items(filteredCustomCities) { city ->
-                                        val isSelected = selectedCity?.cityName == city.cityName ||
-                                                (selectedCity == null && currentLocation.cityName == city.cityName)
-                                        LocationCityRow(
-                                            city = city,
-                                            isSelected = isSelected,
-                                            onSelect = { selectedCity = city },
-                                            onDelete = {
-                                                if (selectedCity == city) selectedCity = null
-                                                onDeleteCustomLocation(city)
-                                            }
-                                        )
-                                    }
-                                    item {
-                                        Text(
-                                            text = "Cities",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color.Gray,
-                                            modifier = Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
-                                        )
-                                    }
-                                }
-                                items(filteredCities) { city ->
-                                    val isSelected = selectedCity?.cityName == city.cityName ||
-                                            (selectedCity == null && currentLocation.cityName == city.cityName)
-                                    LocationCityRow(
-                                        city = city,
-                                        isSelected = isSelected,
-                                        onSelect = { selectedCity = city }
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            OutlinedTextField(
-                                value = customName,
-                                onValueChange = { customName = it },
-                                label = { Text("City Name") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = SaffronGold, focusedLabelColor = SaffronGold)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedTextField(
-                                value = customLat,
-                                onValueChange = { customLat = it },
-                                label = { Text("Latitude (e.g. 19.076)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = SaffronGold, focusedLabelColor = SaffronGold)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            OutlinedTextField(
-                                value = customLng,
-                                onValueChange = { customLng = it },
-                                label = { Text("Longitude (e.g. 72.877)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = SaffronGold, focusedLabelColor = SaffronGold)
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            OutlinedTextField(
-                                value = customTimezone,
-                                onValueChange = { customTimezone = it },
-                                label = { Text("Timezone ID (e.g. Asia/Kolkata)") },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = SaffronGold, focusedLabelColor = SaffronGold)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = onDismiss) {
-                        Text("Cancel", color = Color.Gray)
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            if (isCustomMode) {
-                                val latVal = customLat.toDoubleOrNull()
-                                val lngVal = customLng.toDoubleOrNull()
-                                val name = customName.trim()
-                                val tz = customTimezone.trim()
-
-                                if (name.isNotEmpty() && latVal != null && lngVal != null &&
-                                    latVal in -90.0..90.0 && lngVal in -180.0..180.0 &&
-                                    TimeZone.getAvailableIDs().contains(tz)
-                                ) {
-                                    onSaveCustom(UserLocation(name, latVal, lngVal, tz))
-                                }
-                            } else {
-                                val finalCity = selectedCity
-                                    ?: (savedCustomLocations + predefinedCities).firstOrNull { it.cityName == currentLocation.cityName }
-                                    ?: currentLocation
-                                onSave(finalCity)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = SaffronGold),
-                        shape = RoundedCornerShape(12.dp),
-                        enabled = if (isCustomMode) {
-                            customName.isNotBlank() &&
-                                    customLat.toDoubleOrNull() != null &&
-                                    customLng.toDoubleOrNull() != null &&
-                                    (customLat.toDoubleOrNull() ?: -999.0) in -90.0..90.0 &&
-                                    (customLng.toDoubleOrNull() ?: -999.0) in -180.0..180.0 &&
-                                    TimeZone.getAvailableIDs().contains(customTimezone.trim())
-                        } else {
-                            true
-                        }
-                    ) {
-                        Text("Save Location")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TithiModeToggleRow(
-    selectedMode: TithiCalculationMode,
-    onSelectMode: (TithiCalculationMode) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        TithiCalculationMode.entries.forEach { mode ->
-            val isSelected = mode == selectedMode
-            Surface(
-                shape = RoundedCornerShape(9.dp),
-                color = if (isSelected) SaffronGold else Color.Transparent,
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(9.dp))
-                    .clickable { onSelectMode(mode) }
-            ) {
-                Box(
-                    modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = mode.shortLabel,
-                        fontSize = 13.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
-                        maxLines = 1
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LocationCityRow(
-    city: UserLocation,
-    isSelected: Boolean,
-    onSelect: () -> Unit,
-    onDelete: (() -> Unit)? = null
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (isSelected) SaffronGold.copy(alpha = 0.1f) else Color.Transparent)
-            .clickable(onClick = onSelect)
-            .padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Default.Place,
-            contentDescription = "City",
-            tint = if (isSelected) SaffronGold else Color.Gray
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = city.cityName,
-                fontWeight = FontWeight.Bold,
-                color = if (isSelected) SaffronGold else DeepSpiritualBlue
-            )
-            Text(
-                text = "${city.latitude}° N, ${city.longitude}° E",
-                fontSize = 12.sp,
-                color = Color.Gray
-            )
-        }
-        if (onDelete != null) {
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(32.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Remove saved location",
-                    tint = Color.Gray,
-                    modifier = Modifier.size(18.dp)
-                )
             }
         }
     }

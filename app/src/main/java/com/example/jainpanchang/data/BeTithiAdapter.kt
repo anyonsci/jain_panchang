@@ -142,16 +142,17 @@ object BeTithiAdapter {
     /**
      * Resolves whether a record should be highlighted in the UI for the active [mode].
      *
-     * - In [TithiCalculationMode.UDAYA], preserves existing app highlighting rules (`Sud 5`, `8`, `14`).
-     * - In [TithiCalculationMode.BE_TITHI], suppresses duplicate alerts on Vriddhi 2nd days and
-     *   highlights primary major Parvas (`8`, `14`, `15`, `30`) plus `Sud 5`.
+     * Uses the app's highlighted Parva set (`Sud 5`, `8`, `14`) in both modes; `Sud 15` (Poonam)
+     * and `Vad 30` (Amas) keep their scheduling priority inside [transformToBeTithi] without
+     * receiving the Parva star/banner highlight. In [TithiCalculationMode.BE_TITHI], duplicate
+     * highlights on Vriddhi 2nd days are suppressed.
      */
     fun isHighlightedForMode(record: PanchangDayRecord, mode: TithiCalculationMode): Boolean =
         when (mode) {
             TithiCalculationMode.UDAYA -> PanchangCalculator.isHighlightedTithi(record.jainTithi)
             TithiCalculationMode.BE_TITHI ->
                 !record.isVriddhiSecondDay &&
-                    (record.isParva || PanchangCalculator.isHighlightedTithi(record.jainTithi))
+                    PanchangCalculator.isHighlightedTithi(record.jainTithi)
         }
 
     /**
