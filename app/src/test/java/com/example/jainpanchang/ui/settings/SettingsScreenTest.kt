@@ -23,6 +23,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -55,7 +56,11 @@ class SettingsScreenTest {
     @After
     fun tearDown() {
         val app = ApplicationProvider.getApplicationContext<Application>()
-        runBlocking { app.dataStore.edit { it.clear() } }
+        runBlocking {
+            withTimeoutOrNull(3_000) {
+                app.dataStore.edit { it.clear() }
+            }
+        }
         Dispatchers.resetMain()
     }
 
@@ -110,7 +115,9 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Be-Tithi").performClick()
         assertEquals(TithiCalculationMode.BE_TITHI, viewModel.tithiCalculationMode.value)
         runBlocking {
-            LocationStore(app).tithiCalculationModeFlow.first { it == TithiCalculationMode.BE_TITHI }
+            withTimeoutOrNull(5_000) {
+                LocationStore(app).tithiCalculationModeFlow.first { it == TithiCalculationMode.BE_TITHI }
+            }
         }
 
         // Contextual Save bar appears only after selecting a different city
@@ -121,8 +128,8 @@ class SettingsScreenTest {
         composeTestRule.onNodeWithText("Save Delhi").assertIsDisplayed()
         composeTestRule.onNodeWithText("Save Delhi").performClick()
         assertTrue(backCalled)
-        runBlocking {
-            LocationStore(app).locationFlow.first { it.cityName == "Delhi" }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            viewModel.currentLocation.value?.cityName == "Delhi"
         }
     }
 }

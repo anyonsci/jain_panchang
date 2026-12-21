@@ -7,10 +7,12 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.datastore.preferences.core.edit
 import androidx.navigation3.runtime.NavKey
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.jainpanchang.MonthGraph
+import com.example.jainpanchang.data.dataStore
 import com.example.jainpanchang.theme.JainPanchangTheme
 import com.example.jainpanchang.ui.PanchangViewModel
 import com.example.jainpanchang.ui.main.MainScreen
@@ -48,6 +50,8 @@ class MonthGraphUiTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        runBlocking { app.dataStore.edit { it.clear() } }
     }
 
     @After

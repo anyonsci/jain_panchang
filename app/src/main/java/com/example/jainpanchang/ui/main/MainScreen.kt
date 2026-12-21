@@ -41,7 +41,6 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.example.jainpanchang.MonthGraph
 import com.example.jainpanchang.Settings
-import com.example.jainpanchang.data.TithiCalculationMode
 import com.example.jainpanchang.data.DayDetails
 import com.example.jainpanchang.theme.DeepSpiritualBlue
 import com.example.jainpanchang.theme.SaffronGold
@@ -62,7 +61,6 @@ fun MainScreen(
     val currentMonthDate by viewModel.currentMonthDate.collectAsStateWithLifecycle()
     val calendarDays by viewModel.calendarDays.collectAsStateWithLifecycle()
     val selectedDayDetails by viewModel.selectedDayDetails.collectAsStateWithLifecycle()
-    val tithiCalculationMode by viewModel.tithiCalculationMode.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -160,21 +158,6 @@ fun MainScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = SaffronGold
                     )
-                    if (tithiCalculationMode == TithiCalculationMode.BE_TITHI) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = SaffronGold.copy(alpha = 0.2f)
-                        ) {
-                            Text(
-                                text = "Be-Tithi",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = SaffronGold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -444,48 +427,18 @@ fun CalendarCell(
                 }
             }
 
-            // Bottom stack: optional Be-Tithi / Vriddhi secondary indicator + Panchang Month
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 1.dp)
-            ) {
-                if (day.secondaryTithiLabel != null) {
-                    val badgeText = remember(day.isVriddhiSecondDay, day.secondaryTithiLabel) {
-                        if (day.isVriddhiSecondDay) {
-                            "Vriddhi"
-                        } else {
-                            val compact = day.secondaryTithiLabel
-                                .replace("Sud ", "")
-                                .replace("Vad ", "")
-                                .trim()
-                            "+$compact"
-                        }
-                    }
-                    Text(
-                        text = badgeText,
-                        fontSize = 5.5.sp,
-                        lineHeight = 6.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = (if (day.isVriddhiSecondDay) {
-                            MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
-                        } else {
-                            SaffronGold
-                        }).copy(alpha = contentAlpha),
-                        maxLines = 1
-                    )
-                }
-                if (tithiDisplay.first.isNotEmpty()) {
-                    Text(
-                        text = tithiDisplay.first,
-                        fontSize = 6.5.sp,
-                        lineHeight = 7.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = textColor.copy(alpha = contentAlpha * 0.7f),
-                        maxLines = 1
-                    )
-                }
+            // Panchang Month bottom
+            if (tithiDisplay.first.isNotEmpty()) {
+                Text(
+                    text = tithiDisplay.first,
+                    fontSize = 6.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = textColor.copy(alpha = contentAlpha * 0.7f),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 1.dp)
+                )
             }
         }
     }
@@ -669,73 +622,6 @@ internal fun DailyDetailsContent(
                 fontWeight = FontWeight.SemiBold,
                 color = SaffronGold
             )
-
-            if (dayDetails.calculationMode == TithiCalculationMode.BE_TITHI) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = dayDetails.calculationMode.displayName,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                )
-            }
-
-            // Be-Tithi / Vriddhi observance note card
-            val hasBeTithiMeta = dayDetails.secondaryTithiLabel != null ||
-                dayDetails.observanceNote != null ||
-                (dayDetails.originalUdayaTithi != null && dayDetails.originalUdayaTithi != dayDetails.jainTithi)
-            if (hasBeTithiMeta) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                    ),
-                    border = BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        if (dayDetails.secondaryTithiLabel != null) {
-                            Text(
-                                text = if (dayDetails.isVriddhiSecondDay) {
-                                    dayDetails.secondaryTithiLabel
-                                } else {
-                                    "Secondary Tithi: ${dayDetails.secondaryTithiLabel}"
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (dayDetails.isVriddhiSecondDay) {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
-                                } else {
-                                    SaffronGold
-                                }
-                            )
-                        }
-                        if (dayDetails.observanceNote != null) {
-                            Text(
-                                text = dayDetails.observanceNote,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
-                            )
-                        }
-                        if (dayDetails.originalUdayaTithi != null &&
-                            dayDetails.originalUdayaTithi != dayDetails.jainTithi
-                        ) {
-                            Text(
-                                text = "Standard Udaya: ${dayDetails.originalUdayaTithi}",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
-                            )
-                        }
-                    }
-                }
-            }
 
             // Auspicious Highlight Warning / Banner
             if (dayDetails.isHighlightedTithi) {

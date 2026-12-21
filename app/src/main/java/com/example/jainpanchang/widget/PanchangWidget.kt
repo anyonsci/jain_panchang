@@ -277,13 +277,8 @@ internal fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
                         ),
                     )
                     Spacer(modifier = GlanceModifier.height(2.dp))
-                    val cityLabel = if (snapshot.tithiMode == TithiCalculationMode.BE_TITHI) {
-                        "${snapshot.cityName} • Be-Tithi"
-                    } else {
-                        snapshot.cityName
-                    }
                     Text(
-                        text = cityLabel,
+                        text = snapshot.cityName,
                         maxLines = 1,
                         style = TextStyle(
                             color = ColorProvider(SoftGray),
@@ -347,20 +342,6 @@ internal fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
                 )
 
                 Spacer(modifier = GlanceModifier.defaultWeight())
-            }
-
-            if (!snapshot.failed && !snapshot.secondaryTithiLabel.isNullOrBlank()) {
-                Spacer(modifier = GlanceModifier.height(2.dp))
-                Text(
-                    text = snapshot.secondaryTithiLabel,
-                    maxLines = 1,
-                    style = TextStyle(
-                        color = ColorProvider(SoftGray),
-                        fontSize = 9.sp,
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = GlanceModifier.fillMaxWidth(),
-                )
             }
 
             if (snapshot.failed) {
