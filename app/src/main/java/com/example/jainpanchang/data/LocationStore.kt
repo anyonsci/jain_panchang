@@ -79,6 +79,7 @@ class LocationStore(private val context: Context) {
         val KEY_LONGITUDE = doublePreferencesKey("longitude")
         val KEY_TIMEZONE = stringPreferencesKey("timezone")
         val KEY_CUSTOM_LOCATIONS = stringPreferencesKey("custom_locations")
+        val KEY_TITHI_CALCULATION_MODE = stringPreferencesKey("tithi_calculation_mode")
 
         val DEFAULT_LOCATION = UserLocation(
             cityName = "Mumbai",
@@ -99,6 +100,16 @@ class LocationStore(private val context: Context) {
 
     val customLocationsFlow: Flow<List<UserLocation>> = context.dataStore.data.map { preferences ->
         CustomLocationsCodec.decode(preferences[KEY_CUSTOM_LOCATIONS])
+    }
+
+    val tithiCalculationModeFlow: Flow<TithiCalculationMode> = context.dataStore.data.map { preferences ->
+        TithiCalculationMode.fromStorageValue(preferences[KEY_TITHI_CALCULATION_MODE])
+    }
+
+    suspend fun saveTithiCalculationMode(mode: TithiCalculationMode) {
+        context.dataStore.edit { preferences ->
+            preferences[KEY_TITHI_CALCULATION_MODE] = mode.storageValue
+        }
     }
 
     suspend fun saveLocation(location: UserLocation) {
@@ -150,6 +161,16 @@ object WidgetLocationCache {
             } ?: LocationStore.DEFAULT_LOCATION
         } catch (_: Exception) {
             LocationStore.DEFAULT_LOCATION
+        }
+    }
+
+    suspend fun resolveTithiCalculationMode(context: Context): TithiCalculationMode {
+        return try {
+            withTimeoutOrNull(DATASTORE_TIMEOUT_MS) {
+                LocationStore(context).tithiCalculationModeFlow.first()
+            } ?: TithiCalculationMode.UDAYA
+        } catch (_: Exception) {
+            TithiCalculationMode.UDAYA
         }
     }
 

@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavKey
 import com.example.jainpanchang.MonthGraph
+import com.example.jainpanchang.data.TithiCalculationMode
 import com.example.jainpanchang.data.UserLocation
 import com.example.jainpanchang.data.DayDetails
 import com.example.jainpanchang.theme.DeepSpiritualBlue
@@ -66,6 +67,7 @@ fun MainScreen(
     val selectedDayDetails by viewModel.selectedDayDetails.collectAsStateWithLifecycle()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
     val savedCustomLocations by viewModel.savedCustomLocations.collectAsStateWithLifecycle()
+    val tithiCalculationMode by viewModel.tithiCalculationMode.collectAsStateWithLifecycle()
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, viewModel) {
@@ -163,6 +165,21 @@ fun MainScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = SaffronGold
                     )
+                    if (tithiCalculationMode == TithiCalculationMode.BE_TITHI) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = SaffronGold.copy(alpha = 0.2f)
+                        ) {
+                            Text(
+                                text = "Be-Tithi",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SaffronGold,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -312,12 +329,14 @@ fun MainScreen(
                 }
             }
 
-            // Location Settings Dialog
+            // Location & Calculation Mode Settings Dialog
             if (isSettingsOpen) {
                 LocationSettingsDialog(
                     currentLocation = nonNullLocation,
                     predefinedCities = viewModel.predefinedCities,
                     savedCustomLocations = savedCustomLocations,
+                    tithiCalculationMode = tithiCalculationMode,
+                    onTithiModeChange = { mode -> viewModel.updateTithiCalculationMode(mode) },
                     onDismiss = { viewModel.closeSettings() },
                     onSave = { newLoc -> viewModel.updateLocation(newLoc, isCustom = false) },
                     onSaveCustom = { newLoc -> viewModel.updateLocation(newLoc, isCustom = true) },
@@ -445,18 +464,48 @@ fun CalendarCell(
                 }
             }
 
-            // Panchang Month bottom
-            if (tithiDisplay.first.isNotEmpty()) {
-                Text(
-                    text = tithiDisplay.first,
-                    fontSize = 6.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = textColor.copy(alpha = contentAlpha * 0.7f),
-                    maxLines = 1,
-                    modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(bottom = 1.dp)
-                )
+            // Bottom stack: optional Be-Tithi / Vriddhi secondary indicator + Panchang Month
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 1.dp)
+            ) {
+                if (day.secondaryTithiLabel != null) {
+                    val badgeText = remember(day.isVriddhiSecondDay, day.secondaryTithiLabel) {
+                        if (day.isVriddhiSecondDay) {
+                            "Vriddhi"
+                        } else {
+                            val compact = day.secondaryTithiLabel
+                                .replace("Sud ", "")
+                                .replace("Vad ", "")
+                                .trim()
+                            "+$compact"
+                        }
+                    }
+                    Text(
+                        text = badgeText,
+                        fontSize = 5.5.sp,
+                        lineHeight = 6.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = (if (day.isVriddhiSecondDay) {
+                            MaterialTheme.colorScheme.onBackground.copy(alpha = 0.55f)
+                        } else {
+                            SaffronGold
+                        }).copy(alpha = contentAlpha),
+                        maxLines = 1
+                    )
+                }
+                if (tithiDisplay.first.isNotEmpty()) {
+                    Text(
+                        text = tithiDisplay.first,
+                        fontSize = 6.5.sp,
+                        lineHeight = 7.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = textColor.copy(alpha = contentAlpha * 0.7f),
+                        maxLines = 1
+                    )
+                }
             }
         }
     }
@@ -640,6 +689,73 @@ internal fun DailyDetailsContent(
                 fontWeight = FontWeight.SemiBold,
                 color = SaffronGold
             )
+
+            if (dayDetails.calculationMode == TithiCalculationMode.BE_TITHI) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = dayDetails.calculationMode.displayName,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                )
+            }
+
+            // Be-Tithi / Vriddhi observance note card
+            val hasBeTithiMeta = dayDetails.secondaryTithiLabel != null ||
+                dayDetails.observanceNote != null ||
+                (dayDetails.originalUdayaTithi != null && dayDetails.originalUdayaTithi != dayDetails.jainTithi)
+            if (hasBeTithiMeta) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (dayDetails.secondaryTithiLabel != null) {
+                            Text(
+                                text = if (dayDetails.isVriddhiSecondDay) {
+                                    dayDetails.secondaryTithiLabel
+                                } else {
+                                    "Secondary Tithi: ${dayDetails.secondaryTithiLabel}"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (dayDetails.isVriddhiSecondDay) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                } else {
+                                    SaffronGold
+                                }
+                            )
+                        }
+                        if (dayDetails.observanceNote != null) {
+                            Text(
+                                text = dayDetails.observanceNote,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                            )
+                        }
+                        if (dayDetails.originalUdayaTithi != null &&
+                            dayDetails.originalUdayaTithi != dayDetails.jainTithi
+                        ) {
+                            Text(
+                                text = "Standard Udaya: ${dayDetails.originalUdayaTithi}",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
+                            )
+                        }
+                    }
+                }
+            }
 
             // Auspicious Highlight Warning / Banner
             if (dayDetails.isHighlightedTithi) {
@@ -887,6 +1003,8 @@ fun LocationSettingsDialog(
     currentLocation: UserLocation,
     predefinedCities: List<UserLocation>,
     savedCustomLocations: List<UserLocation> = emptyList(),
+    tithiCalculationMode: TithiCalculationMode = TithiCalculationMode.UDAYA,
+    onTithiModeChange: (TithiCalculationMode) -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (UserLocation) -> Unit,
     onSaveCustom: (UserLocation) -> Unit = onSave,
@@ -918,15 +1036,48 @@ fun LocationSettingsDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(24.dp)
-                    .heightIn(max = 500.dp)
+                    .heightIn(max = 600.dp)
             ) {
                 Text(
-                    text = "Configure Location",
+                    text = "Settings",
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = DeepSpiritualBlue
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Calendar Calculation Mode Toggle (Ek-Tithi vs Be-Tithi)
+                Text(
+                    text = "CALENDAR CALCULATION MODE",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                TithiModeToggleRow(
+                    selectedMode = tithiCalculationMode,
+                    onSelectMode = onTithiModeChange
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "${tithiCalculationMode.displayName} — ${tithiCalculationMode.description}",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                )
+
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f))
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Text(
+                    text = "LOCATION",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                )
+                Spacer(modifier = Modifier.height(6.dp))
 
                 TabRow(
                     selectedTabIndex = if (isCustomMode) 1 else 0,
@@ -1118,6 +1269,46 @@ fun LocationSettingsDialog(
                     ) {
                         Text("Save Location")
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TithiModeToggleRow(
+    selectedMode: TithiCalculationMode,
+    onSelectMode: (TithiCalculationMode) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        TithiCalculationMode.entries.forEach { mode ->
+            val isSelected = mode == selectedMode
+            Surface(
+                shape = RoundedCornerShape(9.dp),
+                color = if (isSelected) SaffronGold else Color.Transparent,
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .clickable { onSelectMode(mode) }
+            ) {
+                Box(
+                    modifier = Modifier.padding(vertical = 9.dp, horizontal = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = mode.shortLabel,
+                        fontSize = 13.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f),
+                        maxLines = 1
+                    )
                 }
             }
         }

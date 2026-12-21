@@ -26,7 +26,10 @@ data class CalendarDay(
     val isCurrentMonth: Boolean,
     val isToday: Boolean,
     val tithiString: String,
-    val isHighlightedTithi: Boolean
+    val isHighlightedTithi: Boolean,
+    val secondaryTithiLabel: String? = null,
+    val isVriddhiSecondDay: Boolean = false,
+    val isAdjustedForBeTithi: Boolean = false
 )
 
 class PanchangViewModel(application: Application) : AndroidViewModel(application) {
@@ -70,6 +73,9 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
 
+    private val _tithiCalculationMode = MutableStateFlow(TithiCalculationMode.UDAYA)
+    val tithiCalculationMode: StateFlow<TithiCalculationMode> = _tithiCalculationMode.asStateFlow()
+
     val savedCustomLocations: StateFlow<List<UserLocation>> = locationStore.customLocationsFlow
         .stateIn(
             scope = viewModelScope,
@@ -90,15 +96,26 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
                 }
             }
         }
+        viewModelScope.launch(Dispatchers.IO) {
+            locationStore.tithiCalculationModeFlow.collectLatest { mode ->
+                try {
+                    _tithiCalculationMode.value = mode
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    Log.e(TAG, "Failed to load tithi calculation mode", e)
+                }
+            }
+        }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val calendarDays: StateFlow<List<CalendarDay>> = combine(
         _currentMonthDate,
         currentLocation.filterNotNull(),
-        _todayDate
-    ) { monthDate, location, today ->
-        calculateCalendarDays(monthDate, location, today)
+        _todayDate,
+        _tithiCalculationMode
+    ) { monthDate, location, today, mode ->
+        calculateCalendarDays(monthDate, location, today, mode)
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -109,8 +126,9 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
     val selectedDayDetails: StateFlow<DayDetails?> = combine(
         _selectedDate,
         currentLocation.filterNotNull(),
-        _detailsRefreshTick
-    ) { date, location, _ ->
+        _detailsRefreshTick,
+        _tithiCalculationMode
+    ) { date, location, _, mode ->
         val zoneId = PanchangCalculator.zoneId(location.timezone)
         val nowOverride = nowProvider?.invoke(zoneId)
         PanchangCalculator.calculateDayDetails(
@@ -118,7 +136,8 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
             latitude = location.latitude,
             longitude = location.longitude,
             timezone = location.timezone,
-            nowOverride = nowOverride
+            nowOverride = nowOverride,
+            calculationMode = mode
         )
     }.stateIn(
         scope = viewModelScope,
@@ -170,10 +189,32 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
                 }
 
                 // Update the widget directly.
-                runCatching { PanchangWidgetUpdater.updateAll(appContext, locationOverride = location) }
-                    .onFailure { Log.e(TAG, "Failed to update widget after location change", it) }
+                runCatching {
+                    PanchangWidgetUpdater.updateAll(
+                        appContext,
+                        locationOverride = location,
+                        modeOverride = _tithiCalculationMode.value
+                    )
+                }.onFailure { Log.e(TAG, "Failed to update widget after location change", it) }
             }
             closeSettings()
+        }
+    }
+
+    fun updateTithiCalculationMode(mode: TithiCalculationMode) {
+        _tithiCalculationMode.value = mode
+        viewModelScope.launch {
+            withContext(NonCancellable) {
+                val appContext = context.applicationContext
+                locationStore.saveTithiCalculationMode(mode)
+                runCatching {
+                    PanchangWidgetUpdater.updateAll(
+                        appContext,
+                        locationOverride = _currentLocation.value,
+                        modeOverride = mode
+                    )
+                }.onFailure { Log.e(TAG, "Failed to update widget after tithi mode change", it) }
+            }
         }
     }
 
@@ -251,24 +292,47 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
     private fun calculateCalendarDays(
         monthDate: LocalDate,
         location: UserLocation,
-        today: LocalDate = resolveToday(location)
+        today: LocalDate = resolveToday(location),
+        mode: TithiCalculationMode = _tithiCalculationMode.value
     ): List<CalendarDay> {
         val gridDates = GridDates.gridDatesForMonth(monthDate.withDayOfMonth(1))
-        return gridDates.map { date ->
-            val panchang = PanchangCalculator.calculate(
-                date = date,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                timezone = location.timezone,
-                useCache = true,
-            )
-            val tithi = panchang.jainTithi
+        if (mode == TithiCalculationMode.UDAYA) {
+            return gridDates.map { date ->
+                val panchang = PanchangCalculator.calculate(
+                    date = date,
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    timezone = location.timezone,
+                    useCache = true,
+                )
+                val tithi = panchang.jainTithi
+                CalendarDay(
+                    date = date,
+                    isCurrentMonth = date.month == monthDate.month && date.year == monthDate.year,
+                    isToday = date == today,
+                    tithiString = tithi,
+                    isHighlightedTithi = PanchangCalculator.isHighlightedTithi(tithi),
+                )
+            }
+        }
+
+        val records = PanchangCalculator.calculateGridForMode(
+            dates = gridDates,
+            latitude = location.latitude,
+            longitude = location.longitude,
+            timezone = location.timezone,
+            mode = mode
+        )
+        return records.map { record ->
             CalendarDay(
-                date = date,
-                isCurrentMonth = date.month == monthDate.month && date.year == monthDate.year,
-                isToday = date == today,
-                tithiString = tithi,
-                isHighlightedTithi = PanchangCalculator.isHighlightedTithi(tithi),
+                date = record.date,
+                isCurrentMonth = record.date.month == monthDate.month && record.date.year == monthDate.year,
+                isToday = record.date == today,
+                tithiString = record.jainTithi,
+                isHighlightedTithi = BeTithiAdapter.isHighlightedForMode(record, mode),
+                secondaryTithiLabel = record.secondaryTithiLabel,
+                isVriddhiSecondDay = record.isVriddhiSecondDay,
+                isAdjustedForBeTithi = record.isAdjustedForBeTithi
             )
         }
     }

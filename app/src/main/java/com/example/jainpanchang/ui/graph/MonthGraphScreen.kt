@@ -109,6 +109,7 @@ fun MonthGraphScreen(
     val monthGraphData by viewModel.monthGraphData.collectAsStateWithLifecycle()
     val isSettingsOpen by viewModel.isSettingsOpen.collectAsStateWithLifecycle()
     val savedCustomLocations by viewModel.savedCustomLocations.collectAsStateWithLifecycle()
+    val tithiCalculationMode by viewModel.tithiCalculationMode.collectAsStateWithLifecycle()
 
     var showMonthYearPicker by remember { mutableStateOf(false) }
 
@@ -281,6 +282,8 @@ fun MonthGraphScreen(
                 currentLocation = nonNullLocation,
                 predefinedCities = viewModel.predefinedCities,
                 savedCustomLocations = savedCustomLocations,
+                tithiCalculationMode = tithiCalculationMode,
+                onTithiModeChange = { mode -> viewModel.updateTithiCalculationMode(mode) },
                 onDismiss = { viewModel.closeSettings() },
                 onSave = { newLoc -> viewModel.updateLocation(newLoc, isCustom = false) },
                 onSaveCustom = { newLoc -> viewModel.updateLocation(newLoc, isCustom = true) },

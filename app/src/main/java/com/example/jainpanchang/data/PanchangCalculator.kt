@@ -44,7 +44,12 @@ data class DayDetails(
     val sadhPorshi: String,
     val dayChoghadiyas: List<ChoghadiyaTimeSlot>,
     val nightChoghadiyas: List<ChoghadiyaTimeSlot>,
-    val isHighlightedTithi: Boolean
+    val isHighlightedTithi: Boolean,
+    val calculationMode: TithiCalculationMode = TithiCalculationMode.UDAYA,
+    val originalUdayaTithi: String? = null,
+    val secondaryTithiLabel: String? = null,
+    val observanceNote: String? = null,
+    val isVriddhiSecondDay: Boolean = false
 )
 
 object PanchangCalculator {
@@ -68,6 +73,8 @@ object PanchangCalculator {
 
     private val resultCache = java.util.concurrent.ConcurrentHashMap<String, PanchangResult>()
     private val detailsCache = java.util.concurrent.ConcurrentHashMap<String, CachedDayDetails>()
+    private val udayaRecordCache = java.util.concurrent.ConcurrentHashMap<String, PanchangDayRecord>()
+    private const val BE_TITHI_PAD_DAYS = 20L
 
     private val MONTH_NAMES = listOf(
         "Vaishakh", "Jeth", "Ashadh", "Shravan", "Bhadarvo", "Aaso",
@@ -117,15 +124,14 @@ object PanchangCalculator {
         latitude: Double,
         longitude: Double,
         timezone: String,
-        nowOverride: ZonedDateTime? = null
+        nowOverride: ZonedDateTime? = null,
+        calculationMode: TithiCalculationMode = TithiCalculationMode.UDAYA
     ): DayDetails {
         val zoneId = zoneId(timezone)
         val now = (nowOverride ?: ZonedDateTime.now(zoneId)).withZoneSameInstant(zoneId)
 
         val key = "${date}_${latitude}_${longitude}_${timezone}"
-        detailsCache[key]?.let { cached ->
-            return cached.withCurrentTime(now)
-        }
+        val baseDetails = detailsCache[key]?.withCurrentTime(now) ?: run {
 
         val sunTimesToday = try {
             SunTimes.compute().timezone(zoneId).on(date).at(latitude, longitude).execute()
@@ -216,7 +222,266 @@ object PanchangCalculator {
             nightSlotRanges = nightSlotRanges
         )
         detailsCache[key] = cached
-        return cached.withCurrentTime(now)
+        cached.withCurrentTime(now)
+        }
+
+        if (calculationMode == TithiCalculationMode.UDAYA) {
+            return baseDetails
+        }
+
+        val adjusted = calculateForMode(date, latitude, longitude, timezone, calculationMode)
+        return baseDetails.copy(
+            jainTithi = adjusted.jainTithi,
+            vsYear = adjusted.vsYear,
+            isHighlightedTithi = BeTithiAdapter.isHighlightedForMode(adjusted, calculationMode),
+            calculationMode = calculationMode,
+            originalUdayaTithi = adjusted.originalUdayaTithi,
+            secondaryTithiLabel = adjusted.secondaryTithiLabel,
+            observanceNote = adjusted.observanceNote,
+            isVriddhiSecondDay = adjusted.isVriddhiSecondDay
+        )
+    }
+
+    /**
+     * Returns the pre-computed Udaya Tithi record (with exact sunrise, sunset, tithi start/end,
+     * and any Kshay tithi spans) for [date], cached per date and location.
+     *
+     * Reuses the existing astronomical engine without altering standard Udaya output.
+     */
+    fun calculateUdayaDayRecord(
+        date: LocalDate,
+        latitude: Double,
+        longitude: Double,
+        timezone: String
+    ): PanchangDayRecord {
+        val key = "${date}_${latitude}_${longitude}_${timezone}"
+        udayaRecordCache[key]?.let { return it }
+
+        val zoneId = zoneId(timezone)
+        val sunriseToday = computeSunZonedTimes(date, latitude, longitude, zoneId)
+        val sunriseTomorrow = computeSunZonedTimes(date.plusDays(1), latitude, longitude, zoneId)
+        val sunrise = sunriseToday.first
+        val sunset = sunriseToday.second
+        val nextSunrise = sunriseTomorrow.first
+
+        val timeFormatter = DateTimeFormatter.ofPattern("hh:mm a")
+        val sunriseStr = sunrise.format(timeFormatter).uppercase()
+        val sunsetStr = sunset.format(timeFormatter).uppercase()
+
+        val jdSunrise = toJulianDateUtc(sunrise)
+        val jdNextSunrise = toJulianDateUtc(nextSunrise)
+        val (sunLon, moonLon) = getSunMoonLongitudes(jdSunrise)
+        val diff = (moonLon - sunLon + 360.0) % 360.0
+        val tithiIndexZeroBased = floor(diff / 12.0).toInt().coerceIn(0, 29)
+        val tithiNumber = tithiIndexZeroBased + 1 // 1..30
+
+        val paksha = BeTithiAdapter.pakshaForIndex(tithiNumber)
+        val tithiName = BeTithiAdapter.displayTithiToken(tithiNumber)
+        val monthIdx = monthIndexAtJulianDate(jdSunrise)
+        val monthName = MONTH_NAMES[monthIdx]
+        val vsYear = calculateVsYear(date.year, date.monthValue, monthIdx)
+        val jainTithiStr = "$monthName $paksha $tithiName"
+
+        val jdTithiStart = findTithiStartJd(jdSunrise, tithiIndexZeroBased)
+        val jdTithiEnd = findTithiEndJd(jdSunrise, tithiIndexZeroBased)
+
+        // Detect any Kshay (skipped) tithi(s) that begin after today's sunrise and end before tomorrow's.
+        val kshaySpans = mutableListOf<KshayTithiSpan>()
+        var cursorEndJd = jdTithiEnd
+        var cursorIdx = (tithiIndexZeroBased + 1) % 30
+        var guard = 0
+        while (cursorEndJd < jdNextSunrise && guard < 4) {
+            val nextBoundaryJd = findTithiEndJd(cursorEndJd + 0.0005, cursorIdx)
+            if (nextBoundaryJd < jdNextSunrise) {
+                val kshayNumber = cursorIdx + 1
+                val kshayMonthIdx = monthIndexAtJulianDate((cursorEndJd + nextBoundaryJd) / 2.0)
+                kshaySpans.add(
+                    KshayTithiSpan(
+                        monthName = MONTH_NAMES[kshayMonthIdx],
+                        paksha = BeTithiAdapter.pakshaForIndex(kshayNumber),
+                        tithiIndex = kshayNumber,
+                        tithiName = BeTithiAdapter.displayTithiToken(kshayNumber),
+                        start = julianDateToZonedDateTime(cursorEndJd, zoneId),
+                        end = julianDateToZonedDateTime(nextBoundaryJd, zoneId)
+                    )
+                )
+            }
+            cursorEndJd = nextBoundaryJd
+            cursorIdx = (cursorIdx + 1) % 30
+            guard++
+        }
+
+        val record = PanchangDayRecord(
+            date = date,
+            jainTithi = jainTithiStr,
+            monthName = monthName,
+            paksha = paksha,
+            tithiNumber = tithiNumber,
+            tithiName = tithiName,
+            vsYear = vsYear,
+            sunrise = sunrise,
+            sunset = sunset,
+            tithiStart = julianDateToZonedDateTime(jdTithiStart, zoneId),
+            tithiEnd = julianDateToZonedDateTime(jdTithiEnd, zoneId),
+            sunriseFormatted = sunriseStr,
+            sunsetFormatted = sunsetStr,
+            isParva = BeTithiAdapter.isMajorParva(tithiNumber),
+            originalUdayaTithi = jainTithiStr,
+            kshayTithiRanges = kshaySpans
+        )
+        udayaRecordCache[key] = record
+        return record
+    }
+
+    /** Computes a single day's record under the selected [mode] (with Paksha padding for Be-Tithi). */
+    fun calculateForMode(
+        date: LocalDate,
+        latitude: Double,
+        longitude: Double,
+        timezone: String,
+        mode: TithiCalculationMode
+    ): PanchangDayRecord {
+        if (mode == TithiCalculationMode.UDAYA) {
+            return calculateUdayaDayRecord(date, latitude, longitude, timezone)
+        }
+        val padded = calculateUdayaDayRecords(
+            startDate = date.minusDays(BE_TITHI_PAD_DAYS),
+            endDate = date.plusDays(BE_TITHI_PAD_DAYS),
+            latitude = latitude,
+            longitude = longitude,
+            timezone = timezone
+        )
+        return BeTithiAdapter.transformToBeTithi(padded)
+            .firstOrNull { it.date == date }
+            ?: calculateUdayaDayRecord(date, latitude, longitude, timezone)
+    }
+
+    /** Computes grid day records under the selected [mode] without re-running astronomical math. */
+    fun calculateGridForMode(
+        dates: List<LocalDate>,
+        latitude: Double,
+        longitude: Double,
+        timezone: String,
+        mode: TithiCalculationMode
+    ): List<PanchangDayRecord> {
+        if (dates.isEmpty()) return emptyList()
+        if (mode == TithiCalculationMode.UDAYA) {
+            return dates.map { calculateUdayaDayRecord(it, latitude, longitude, timezone) }
+        }
+        val minDate = dates.minOrNull()!!.minusDays(BE_TITHI_PAD_DAYS)
+        val maxDate = dates.maxOrNull()!!.plusDays(BE_TITHI_PAD_DAYS)
+        val padded = calculateUdayaDayRecords(minDate, maxDate, latitude, longitude, timezone)
+        val mapped = BeTithiAdapter.transformToBeTithi(padded).associateBy { it.date }
+        return dates.map { date ->
+            mapped[date] ?: calculateUdayaDayRecord(date, latitude, longitude, timezone)
+        }
+    }
+
+    fun calculateUdayaDayRecords(
+        startDate: LocalDate,
+        endDate: LocalDate,
+        latitude: Double,
+        longitude: Double,
+        timezone: String
+    ): List<PanchangDayRecord> {
+        val result = mutableListOf<PanchangDayRecord>()
+        var cursor = startDate
+        while (!cursor.isAfter(endDate)) {
+            result.add(calculateUdayaDayRecord(cursor, latitude, longitude, timezone))
+            cursor = cursor.plusDays(1)
+        }
+        return result
+    }
+
+    private fun computeSunZonedTimes(
+        date: LocalDate,
+        latitude: Double,
+        longitude: Double,
+        zoneId: ZoneId
+    ): Pair<ZonedDateTime, ZonedDateTime> {
+        val sunTimes = try {
+            SunTimes.compute()
+                .timezone(zoneId)
+                .on(date)
+                .at(latitude, longitude)
+                .execute()
+        } catch (_: Exception) {
+            null
+        }
+        val rise = sunTimes?.rise ?: ZonedDateTime.of(date, java.time.LocalTime.of(6, 0), zoneId)
+        val set = sunTimes?.set ?: ZonedDateTime.of(date, java.time.LocalTime.of(18, 30), zoneId)
+        return rise to set
+    }
+
+    private fun toJulianDateUtc(zdt: ZonedDateTime): Double {
+        val utc = zdt.withZoneSameInstant(ZoneId.of("UTC"))
+        return getJulianDate(
+            utc.year,
+            utc.monthValue,
+            utc.dayOfMonth,
+            utc.hour + utc.minute / 60.0 + utc.second / 3600.0
+        )
+    }
+
+    private fun julianDateToZonedDateTime(jd: Double, zoneId: ZoneId): ZonedDateTime {
+        val epochSeconds = ((jd - 2440587.5) * 86400.0).roundToLong()
+        return java.time.Instant.ofEpochSecond(epochSeconds).atZone(zoneId)
+    }
+
+    private fun tithiIndexZeroBasedAtJd(jd: Double): Int {
+        val (sunLon, moonLon) = getSunMoonLongitudes(jd)
+        val diff = (moonLon - sunLon + 360.0) % 360.0
+        return floor(diff / 12.0).toInt().coerceIn(0, 29)
+    }
+
+    private fun monthIndexAtJulianDate(jd: Double): Int {
+        val jdNewMoon = findPrecedingNewMoon(jd)
+        val (sunLonNm, _) = getSunMoonLongitudes(jdNewMoon)
+        val ayanamsa = getAyanamsa(jdNewMoon)
+        val siderealSunLon = (sunLonNm - ayanamsa + 360.0) % 360.0
+        return floor(siderealSunLon / 30.0).toInt().coerceIn(0, 11)
+    }
+
+    private fun findTithiStartJd(jdRef: Double, targetIdx: Int): Double {
+        val step = 0.05
+        var jd = jdRef
+        var guard = 0
+        while (tithiIndexZeroBasedAtJd(jd) == targetIdx && guard < 40) {
+            jd -= step
+            guard++
+        }
+        var low = jd
+        var high = jd + step
+        for (i in 0 until 20) {
+            val mid = (low + high) / 2.0
+            if (tithiIndexZeroBasedAtJd(mid) == targetIdx) {
+                high = mid
+            } else {
+                low = mid
+            }
+        }
+        return (low + high) / 2.0
+    }
+
+    private fun findTithiEndJd(jdRef: Double, targetIdx: Int): Double {
+        val step = 0.05
+        var jd = jdRef
+        var guard = 0
+        while (tithiIndexZeroBasedAtJd(jd) == targetIdx && guard < 40) {
+            jd += step
+            guard++
+        }
+        var low = jd - step
+        var high = jd
+        for (i in 0 until 20) {
+            val mid = (low + high) / 2.0
+            if (tithiIndexZeroBasedAtJd(mid) == targetIdx) {
+                low = mid
+            } else {
+                high = mid
+            }
+        }
+        return (low + high) / 2.0
     }
 
     fun calculate(

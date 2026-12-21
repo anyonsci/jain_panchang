@@ -42,9 +42,11 @@ import androidx.glance.text.TextAlign
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.example.jainpanchang.MainActivity
+import com.example.jainpanchang.data.BeTithiAdapter
 import com.example.jainpanchang.data.LocationStore
 import com.example.jainpanchang.data.PanchangCalculator
 import com.example.jainpanchang.data.PanchangResult
+import com.example.jainpanchang.data.TithiCalculationMode
 import com.example.jainpanchang.data.UserLocation
 import com.example.jainpanchang.data.WidgetLocationCache
 import com.example.jainpanchang.theme.DarkBackground
@@ -66,6 +68,9 @@ internal data class WidgetSnapshot(
     val cityName: String,
     val isHighlighted: Boolean,
     val failed: Boolean = false,
+    val tithiMode: TithiCalculationMode = TithiCalculationMode.UDAYA,
+    val secondaryTithiLabel: String? = null,
+    val isVriddhiSecondDay: Boolean = false,
 )
 
 class PanchangWidget : GlanceAppWidget() {
@@ -102,11 +107,12 @@ object PanchangWidgetUpdater {
     internal suspend fun loadSnapshotWithTimeout(
         context: Context,
         locationOverride: UserLocation? = null,
+        modeOverride: TithiCalculationMode? = null,
     ): WidgetSnapshot {
         return try {
             withTimeout(LOAD_TIMEOUT_MS) {
                 withContext(Dispatchers.IO) {
-                    loadSnapshot(context, locationOverride)
+                    loadSnapshot(context, locationOverride, modeOverride)
                 }
             }
         } catch (e: Exception) {
@@ -118,31 +124,54 @@ object PanchangWidgetUpdater {
     private suspend fun loadSnapshot(
         context: Context,
         locationOverride: UserLocation? = null,
+        modeOverride: TithiCalculationMode? = null,
     ): WidgetSnapshot {
         val location = locationOverride ?: WidgetLocationCache.resolve(context)
-        val result = PanchangCalculator.calculate(
-            date = LocalDate.now(PanchangCalculator.zoneId(location.timezone)),
+        val mode = modeOverride ?: WidgetLocationCache.resolveTithiCalculationMode(context)
+        val today = LocalDate.now(PanchangCalculator.zoneId(location.timezone))
+        val baseResult = PanchangCalculator.calculate(
+            date = today,
             latitude = location.latitude,
             longitude = location.longitude,
             timezone = location.timezone,
         )
 
+        if (mode == TithiCalculationMode.UDAYA) {
+            return WidgetSnapshot(
+                result = baseResult,
+                cityName = location.cityName,
+                isHighlighted = PanchangCalculator.isHighlightedTithi(baseResult.jainTithi),
+                tithiMode = mode,
+            )
+        }
+
+        val adjusted = PanchangCalculator.calculateForMode(
+            date = today,
+            latitude = location.latitude,
+            longitude = location.longitude,
+            timezone = location.timezone,
+            mode = mode,
+        )
         return WidgetSnapshot(
-            result = result,
+            result = baseResult.copy(jainTithi = adjusted.jainTithi, vsYear = adjusted.vsYear),
             cityName = location.cityName,
-            isHighlighted = PanchangCalculator.isHighlightedTithi(result.jainTithi),
+            isHighlighted = BeTithiAdapter.isHighlightedForMode(adjusted, mode),
+            tithiMode = mode,
+            secondaryTithiLabel = adjusted.secondaryTithiLabel,
+            isVriddhiSecondDay = adjusted.isVriddhiSecondDay,
         )
     }
 
     suspend fun updateAll(
         context: Context,
         locationOverride: UserLocation? = null,
+        modeOverride: TithiCalculationMode? = null,
     ) {
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext) ?: return
         val ids = manager.getAppWidgetIds(ComponentName(appContext, PanchangWidgetReceiver::class.java))
         if (ids.isEmpty()) return
-        updateIds(appContext, ids, locationOverride)
+        updateIds(appContext, ids, locationOverride, modeOverride)
     }
 
     @OptIn(ExperimentalGlanceRemoteViewsApi::class)
@@ -150,13 +179,14 @@ object PanchangWidgetUpdater {
         context: Context,
         appWidgetIds: IntArray,
         locationOverride: UserLocation? = null,
+        modeOverride: TithiCalculationMode? = null,
     ) {
         if (appWidgetIds.isEmpty()) return
         val appContext = context.applicationContext
         val manager = AppWidgetManager.getInstance(appContext) ?: return
 
         updateMutex.withLock {
-            val snapshot = loadSnapshotWithTimeout(appContext, locationOverride)
+            val snapshot = loadSnapshotWithTimeout(appContext, locationOverride, modeOverride)
             for (appWidgetId in appWidgetIds) {
                 runCatching {
                     val size = resolveWidgetSize(manager.getAppWidgetOptions(appWidgetId))
@@ -247,8 +277,13 @@ internal fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
                         ),
                     )
                     Spacer(modifier = GlanceModifier.height(2.dp))
+                    val cityLabel = if (snapshot.tithiMode == TithiCalculationMode.BE_TITHI) {
+                        "${snapshot.cityName} • Be-Tithi"
+                    } else {
+                        snapshot.cityName
+                    }
                     Text(
-                        text = snapshot.cityName,
+                        text = cityLabel,
                         maxLines = 1,
                         style = TextStyle(
                             color = ColorProvider(SoftGray),
@@ -312,6 +347,20 @@ internal fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
                 )
 
                 Spacer(modifier = GlanceModifier.defaultWeight())
+            }
+
+            if (!snapshot.failed && !snapshot.secondaryTithiLabel.isNullOrBlank()) {
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                Text(
+                    text = snapshot.secondaryTithiLabel,
+                    maxLines = 1,
+                    style = TextStyle(
+                        color = ColorProvider(SoftGray),
+                        fontSize = 9.sp,
+                        textAlign = TextAlign.Center,
+                    ),
+                    modifier = GlanceModifier.fillMaxWidth(),
+                )
             }
 
             if (snapshot.failed) {
