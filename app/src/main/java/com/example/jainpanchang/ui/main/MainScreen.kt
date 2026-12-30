@@ -42,6 +42,7 @@ import androidx.navigation3.runtime.NavKey
 import com.example.jainpanchang.MonthGraph
 import com.example.jainpanchang.Settings
 import com.example.jainpanchang.data.DayDetails
+import com.example.jainpanchang.data.PanchangCalculator
 import com.example.jainpanchang.theme.DeepSpiritualBlue
 import com.example.jainpanchang.theme.SaffronGold
 import com.example.jainpanchang.theme.WarmAmber
@@ -354,14 +355,9 @@ fun CalendarCell(
     }
 
     // Tithi parts extraction
-    // jainTithi string format is "Month Paksha Tithi" e.g., "Jeth Sud 5", "Kartak Vad Poonam"
+    // jainTithi string format is "Month Paksha Tithi" e.g., "Jeth Sud 5", "Adhik Jeth Sud 5"
     val tithiDisplay = remember(day.tithiString) {
-        val parts = day.tithiString.split(" ")
-        if (parts.size >= 3) {
-            Triple(parts[0], parts[1], parts[2]) // Month, Paksha, TithiNo
-        } else {
-            Triple("", "", day.tithiString)
-        }
+        PanchangCalculator.parseTithiDisplayParts(day.tithiString)
     }
 
     Card(
@@ -622,6 +618,80 @@ internal fun DailyDetailsContent(
                 fontWeight = FontWeight.SemiBold,
                 color = SaffronGold
             )
+
+            val modeSubtitle = buildString {
+                append(dayDetails.calculationMode.displayName)
+                if (!dayDetails.tithiEndFormatted.isNullOrBlank()) {
+                    append(" • ")
+                    append(dayDetails.tithiEndFormatted)
+                }
+            }
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = modeSubtitle,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+            )
+
+            // Ek-Tithi / Be-Tithi / Kshay / Vriddhi observance details
+            val hasObservanceMeta = dayDetails.secondaryTithiLabel != null ||
+                dayDetails.observanceNote != null ||
+                (dayDetails.originalUdayaTithi != null && dayDetails.originalUdayaTithi != dayDetails.jainTithi)
+            if (hasObservanceMeta) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                    ),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f)
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (dayDetails.secondaryTithiLabel != null) {
+                            Text(
+                                text = if (dayDetails.isVriddhiSecondDay ||
+                                    dayDetails.secondaryTithiLabel.startsWith("Vriddhi")
+                                ) {
+                                    dayDetails.secondaryTithiLabel
+                                } else {
+                                    "Combined / Secondary Tithi: ${dayDetails.secondaryTithiLabel}"
+                                },
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (dayDetails.isVriddhiSecondDay) {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+                                } else {
+                                    SaffronGold
+                                }
+                            )
+                        }
+                        if (dayDetails.observanceNote != null) {
+                            Text(
+                                text = dayDetails.observanceNote,
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.78f)
+                            )
+                        }
+                        if (dayDetails.originalUdayaTithi != null &&
+                            dayDetails.originalUdayaTithi != dayDetails.jainTithi
+                        ) {
+                            Text(
+                                text = "Astronomical Udaya: ${dayDetails.originalUdayaTithi}",
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.58f)
+                            )
+                        }
+                    }
+                }
+            }
 
             // Auspicious Highlight Warning / Banner
             if (dayDetails.isHighlightedTithi) {

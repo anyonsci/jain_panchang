@@ -28,8 +28,122 @@ data class MonthGraphData(
 object TithiAstronomy {
 
     private const val TRANSITION_BRACKET_STEP_SECONDS = 900L // 15 minutes
+    private const val TITHI_BOUNDARY_STEP_SECONDS = 3600L // 1 hour
+    private const val NEW_MOON_STEP_SECONDS = 21600L // 6 hours
     private const val BISECTION_TOLERANCE_MILLIS = 100L
     private const val BISECTION_MAX_ITERATIONS = 30
+
+    /**
+     * Computes true Lahiri (Chitrapaksha) ayanamsa in degrees at Terrestrial Time [jde],
+     * combining the IAE mean precession term with Meeus Ch. 22 nutation in longitude.
+     */
+    fun computeLahiriAyanamsaDeg(jde: Double): Double {
+        val t = JulianTime.julianCenturies(jde)
+        val meanAyanamsa = 23.8530556 + 1.3960417 * t + 0.000308 * t * t
+        val nutation = SolarPosition.computeNutation(jde)
+        return meanAyanamsa + nutation.deltaPsiDeg
+    }
+
+    /**
+     * Computes sidereal (Nirayana / Lahiri) solar ecliptic longitude in [0.0, 360.0) at [instant].
+     */
+    fun computeSiderealSolarLongitudeDeg(instant: Instant): Double {
+        val jdUt = JulianTime.toJulianDay(instant)
+        val jde = JulianTime.utToTtJulianDay(jdUt)
+        val sun = SolarPosition.computeSolarPosition(jde)
+        val ayanamsa = computeLahiriAyanamsaDeg(jde)
+        return JulianTime.normalizeDegrees(sun.apparentLongitudeDeg - ayanamsa)
+    }
+
+    /**
+     * Computes discrete tithi number in 1..30 at [instant].
+     */
+    fun tithiNumberAt(instant: Instant): Int =
+        tithiNumberFromElongation(computeElongationAt(instant))
+
+    /**
+     * Finds the exact start [Instant] of [targetTithiNumber] (1..30) preceding or containing [refInstant].
+     */
+    fun findTithiStartInstant(refInstant: Instant, targetTithiNumber: Int): Instant {
+        require(targetTithiNumber in 1..30) { "targetTithiNumber must be in 1..30, was $targetTithiNumber" }
+        var hi = refInstant
+        var guard = 0
+        while (tithiNumberAt(hi) != targetTithiNumber && guard < 48) {
+            hi = hi.plusSeconds(TITHI_BOUNDARY_STEP_SECONDS)
+            guard++
+        }
+        var lo = hi
+        guard = 0
+        while (tithiNumberAt(lo) == targetTithiNumber && guard < 48) {
+            hi = lo
+            lo = lo.minusSeconds(TITHI_BOUNDARY_STEP_SECONDS)
+            guard++
+        }
+        val targetDeg = (targetTithiNumber - 1) * 12.0
+        return bisectTransitionInstant(lo, hi, targetDeg)
+    }
+
+    /**
+     * Finds the exact end [Instant] of [targetTithiNumber] (1..30) following or containing [refInstant].
+     */
+    fun findTithiEndInstant(refInstant: Instant, targetTithiNumber: Int): Instant {
+        require(targetTithiNumber in 1..30) { "targetTithiNumber must be in 1..30, was $targetTithiNumber" }
+        var lo = refInstant
+        var guard = 0
+        while (tithiNumberAt(lo) != targetTithiNumber && guard < 48) {
+            lo = lo.minusSeconds(TITHI_BOUNDARY_STEP_SECONDS)
+            guard++
+        }
+        var hi = lo
+        guard = 0
+        while (tithiNumberAt(hi) == targetTithiNumber && guard < 48) {
+            lo = hi
+            hi = hi.plusSeconds(TITHI_BOUNDARY_STEP_SECONDS)
+            guard++
+        }
+        val targetDeg = (targetTithiNumber % 30) * 12.0
+        return bisectTransitionInstant(lo, hi, targetDeg)
+    }
+
+    /**
+     * Finds the exact geocentric New Moon (elongation = 0 deg) immediately preceding or at [refInstant].
+     */
+    fun findPrecedingNewMoon(refInstant: Instant): Instant {
+        var late = refInstant
+        var eLate = JulianTime.wrapSigned180(computeElongationAt(late))
+        var guard = 0
+        while (guard < 160) { // up to 40 days
+            val early = late.minusSeconds(NEW_MOON_STEP_SECONDS)
+            val eEarly = JulianTime.wrapSigned180(computeElongationAt(early))
+            if (eEarly < 0.0 && eLate >= 0.0 && abs(eEarly) < 30.0 && abs(eLate) < 30.0) {
+                return bisectTransitionInstant(early, late, 0.0)
+            }
+            late = early
+            eLate = eEarly
+            guard++
+        }
+        return refInstant.minusSeconds(29L * 86400L)
+    }
+
+    /**
+     * Finds the exact geocentric New Moon (elongation = 0 deg) immediately following [precedingNewMoon].
+     */
+    fun findNextNewMoon(precedingNewMoon: Instant): Instant {
+        var early = precedingNewMoon.plusSeconds(25L * 86400L)
+        var eEarly = JulianTime.wrapSigned180(computeElongationAt(early))
+        var guard = 0
+        while (guard < 40) { // days 25..35
+            val late = early.plusSeconds(NEW_MOON_STEP_SECONDS)
+            val eLate = JulianTime.wrapSigned180(computeElongationAt(late))
+            if (eEarly < 0.0 && eLate >= 0.0 && abs(eEarly) < 30.0 && abs(eLate) < 30.0) {
+                return bisectTransitionInstant(early, late, 0.0)
+            }
+            early = late
+            eEarly = eLate
+            guard++
+        }
+        return precedingNewMoon.plusSeconds(30L * 86400L)
+    }
 
     /**
      * Computes ecliptic lunar-solar elongation E = (lambdaMoon - lambdaSun) mod 360 in [0.0, 360.0).

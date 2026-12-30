@@ -248,6 +248,40 @@ object SolarPosition {
         latitudeDeg: Double,
         longitudeDeg: Double,
         altitudeDeg: Double = -0.833
+    ): Instant? = computeSunEventUtc(
+        date = date,
+        latitudeDeg = latitudeDeg,
+        longitudeDeg = longitudeDeg,
+        isSunrise = true,
+        altitudeDeg = altitudeDeg
+    )
+
+    /**
+     * Computes sunset instant in UTC for local solar date [date] at ([latitudeDeg], [longitudeDeg]),
+     * using the standard sunset equation with [altitudeDeg] (default -0.833 deg for refraction + solar disc),
+     * refined iteratively with solar declination and equation of time at the sunset estimate.
+     *
+     * Returns null if the Sun does not set on that date (polar day or polar night).
+     */
+    fun computeSunsetUtc(
+        date: LocalDate,
+        latitudeDeg: Double,
+        longitudeDeg: Double,
+        altitudeDeg: Double = -0.833
+    ): Instant? = computeSunEventUtc(
+        date = date,
+        latitudeDeg = latitudeDeg,
+        longitudeDeg = longitudeDeg,
+        isSunrise = false,
+        altitudeDeg = altitudeDeg
+    )
+
+    private fun computeSunEventUtc(
+        date: LocalDate,
+        latitudeDeg: Double,
+        longitudeDeg: Double,
+        isSunrise: Boolean,
+        altitudeDeg: Double
     ): Instant? {
         val latRad = Math.toRadians(latitudeDeg)
         val altRad = Math.toRadians(altitudeDeg)
@@ -272,8 +306,9 @@ object SolarPosition {
                 return null
             }
 
-            // Sunrise hour angle is negative (east of meridian)
-            val h0Deg = -Math.toDegrees(acos(cosH0.coerceIn(-1.0, 1.0)))
+            // Sunrise hour angle is negative (east of meridian); sunset is positive (west of meridian)
+            val absH0Deg = Math.toDegrees(acos(cosH0.coerceIn(-1.0, 1.0)))
+            val h0Deg = if (isSunrise) -absH0Deg else absH0Deg
             val refinedJd = jdLocalMeanNoon - solar.equationOfTimeMinutes / 1440.0 + h0Deg / 360.0
             val diff = abs(refinedJd - jdEstimate)
             jdEstimate = refinedJd

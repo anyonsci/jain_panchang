@@ -6,10 +6,17 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * User-selectable calendar tithi calculation mode.
+ * User-selectable Shwetambar calendar tithi calculation mode.
  *
- * - [UDAYA]: Standard sunrise-to-sunrise (Ek-Tithi) calculation.
- * - [BE_TITHI]: Shwetambar Be-Tithi post-processing layer applied on top of Udaya Tithi output.
+ * - [EK_TITHI]: Shwetambar Ek-Tithi Paksha (Sagarānandasūri / majority Tapā Gaccha).
+ *   Sunrise-anchored with Parva protection (*Parvatithi Kṣaya-Vṛddhi nā thāy*):
+ *   Parva tithis (`2, 5, 8, 11, 14, 15/30`) are never skipped or doubled, shifting
+ *   any *kṣaya* or *vṛddhi* onto the paired non-Parva (`1, 4, 7, 10, 13, 13`).
+ * - [BE_TITHI]: Shwetambar Be-Tithi Paksha (Rāmachandrasūri Samudāya).
+ *   Sunrise-anchored, accepting astronomical *kṣaya* and *vṛddhi* of Parva tithis
+ *   under the classical rule *kṣaye pūrvā tithiḥ kāryā, vṛddhau kāryā tathottarā*:
+ *   Vṛddhi tithis appear on both sunrise days (primary observance on the 2nd / *uttara* day),
+ *   and Kṣaya Parvas attach to the preceding (*pūrva*) sunrise day.
  */
 enum class TithiCalculationMode(
     val storageValue: String,
@@ -17,22 +24,24 @@ enum class TithiCalculationMode(
     val displayName: String,
     val description: String
 ) {
-    UDAYA(
-        storageValue = "UDAYA",
+    EK_TITHI(
+        storageValue = "EK_TITHI",
         shortLabel = "Ek-Tithi",
-        displayName = "Udaya Tithi (Standard)",
-        description = "Standard sunrise-to-sunrise tithi"
+        displayName = "Shwetambar Ek-Tithi",
+        description = "Sunrise tithi with Parva protection"
     ),
     BE_TITHI(
         storageValue = "BE_TITHI",
         shortLabel = "Be-Tithi",
         displayName = "Shwetambar Be-Tithi",
-        description = "Parva-priority & Pradosh aligned"
+        description = "Accepts Kshay & Vriddhi (Kshaye Purva, Vriddhau Uttara)"
     );
 
     companion object {
-        fun fromStorageValue(raw: String?): TithiCalculationMode =
-            entries.firstOrNull { it.storageValue.equals(raw, ignoreCase = true) } ?: UDAYA
+        fun fromStorageValue(raw: String?): TithiCalculationMode = when {
+            raw.equals(BE_TITHI.storageValue, ignoreCase = true) -> BE_TITHI
+            else -> EK_TITHI // Defaults and migrates legacy "UDAYA" / "EK_TITHI"
+        }
     }
 }
 
@@ -53,44 +62,47 @@ data class KshayTithiSpan(
 }
 
 /**
- * Backward-compatible daily Panchang record holding the base Udaya Tithi data
- * and exact astronomical timestamps, plus optional Shwetambar Be-Tithi display overrides.
+ * Daily Panchang record holding the base astronomical Udaya Tithi data
+ * and exact astronomical timestamps, plus optional Ek-Tithi / Be-Tithi mode adjustments.
  */
 data class PanchangDayRecord(
     val date: LocalDate,
     val jainTithi: String,                 // Display tithi string, e.g. "Jeth Sud 14"
-    val monthName: String,                 // Display month name, e.g. "Jeth"
+    val monthName: String,                 // Display month name, e.g. "Jeth" or "Adhik Jeth"
     val paksha: String,                    // Display paksha, "Sud" or "Vad"
     val tithiNumber: Int,                  // Display canonical tithi index 1..30 (1..15 Sud, 16..30 Vad)
     val tithiName: String,                 // Display tithi token: "1".."14", "15", or "30"
     val vsYear: Int,
     val sunrise: ZonedDateTime,
     val sunset: ZonedDateTime,
-    val tithiStart: ZonedDateTime,         // Exact start of the original Udaya tithi
-    val tithiEnd: ZonedDateTime,           // Exact end of the original Udaya tithi
+    val tithiStart: ZonedDateTime,         // Exact start of the displayed tithi
+    val tithiEnd: ZonedDateTime,           // Exact end of the displayed tithi
     val sunriseFormatted: String,
     val sunsetFormatted: String,
-    val isParva: Boolean,                  // True for primary major Parva (8, 14, 15, 30)
-    // Original Udaya Tithi preserved untouched across Be-Tithi transformations
+    val isParva: Boolean,                  // True for primary Parva day (2, 5, 8, 11, 14, 15, 30)
+    // Original Udaya Tithi preserved untouched across mode transformations
     val originalUdayaTithi: String = jainTithi,
     val kshayTithiRanges: List<KshayTithiSpan> = emptyList(),
-    // Optional Be-Tithi post-processing fields
+    // Mode post-processing metadata
     val secondaryTithiLabel: String? = null,
     val observanceNote: String? = null,
     val isVriddhiSecondDay: Boolean = false,
-    val isAdjustedForBeTithi: Boolean = false
+    val isAdjustedForBeTithi: Boolean = false,
+    val hasHighlightedKshayParva: Boolean = false
 ) {
     val shortLabel: String get() = "$paksha $tithiName"
     val pakshaTithiNumber: Int get() = BeTithiAdapter.pakshaTithiNumber(tithiNumber)
 }
 
 /**
- * Pure, stateless post-processing adapter that transforms pre-computed Udaya Tithi day records
- * into Shwetambar Be-Tithi adjusted records without modifying astronomical calculations.
+ * Pure, stateless post-processing adapter transforming astronomical Udaya Tithi records
+ * into either Shwetambar [TithiCalculationMode.EK_TITHI] or [TithiCalculationMode.BE_TITHI]
+ * without altering the underlying astronomical engine.
  */
 object BeTithiAdapter {
 
-    const val VRIDDHI_LABEL = "Be-Tithi / Vriddhi"
+    const val VRIDDHI_LABEL = "Vriddhi"
+    private val PROTECTED_PARVA_NUMBERS = setOf(2, 5, 8, 11, 14, 15)
 
     private val SHORT_DATE_FMT = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
     private val TIME_FMT = DateTimeFormatter.ofPattern("hh:mm a", Locale.ENGLISH)
@@ -118,61 +130,45 @@ object BeTithiAdapter {
     }
 
     /**
-     * Major Parva tithis given separation and Pradosh priority: 8, 14, 15 (Poonam), and 30 (Amas).
+     * Shwetambar Parva tithis protected from Kshay/Vriddhi in Ek-Tithi mode
+     * (Bij 2, Pancham 5, Atham 8, Agiyaras 11, Chaudas 14, Poonam 15, Amas 30).
      */
-    fun isMajorParva(tithiIndex: Int): Boolean {
-        val pt = pakshaTithiNumber(tithiIndex)
-        return pt == 8 || pt == 14 || pt == 15
+    fun isMajorParva(tithiIndex: Int): Boolean =
+        pakshaTithiNumber(tithiIndex) in PROTECTED_PARVA_NUMBERS
+
+    /**
+     * Resolves whether a record should receive the UI Parva highlight (`★`) for [mode].
+     *
+     * Preserves the app's highlighted set (`Sud 5`, `8`, `14`) while suppressing duplicate
+     * highlights on secondary Vriddhi days and honoring Kshay Parvas attached via *Kshaye Purva*
+     * in Be-Tithi mode.
+     */
+    fun isHighlightedForMode(record: PanchangDayRecord, mode: TithiCalculationMode): Boolean {
+        if (record.isVriddhiSecondDay) return false
+        if (PanchangCalculator.isHighlightedTithi(record.jainTithi)) return true
+        return mode == TithiCalculationMode.BE_TITHI && record.hasHighlightedKshayParva
+    }
+
+    /** Dispatches transformation according to [mode]. */
+    fun transformForMode(
+        udayaDaysList: List<PanchangDayRecord>,
+        mode: TithiCalculationMode
+    ): List<PanchangDayRecord> = when (mode) {
+        TithiCalculationMode.EK_TITHI -> transformToEkTithi(udayaDaysList)
+        TithiCalculationMode.BE_TITHI -> transformToBeTithi(udayaDaysList)
     }
 
     /**
-     * Returns whether a tithi starting at [tithiStart] and ending at [tithiEnd] starts after
-     * [sunrise] and prevails across afternoon/sunset (Pradosh) on that civil date.
+     * Transforms astronomical Udaya Tithi records into **Shwetambar Ek-Tithi** (*Sāgarānandasūri* /
+     * majority Tapā Gaccha):
+     * - Parva tithis (`2, 5, 8, 11, 14, 15/30`) never undergo *kṣaya* (omission) or *vṛddhi* (doubling).
+     * - If a Parva tithi spans two consecutive sunrises, the extra occurrence is absorbed onto the
+     *   paired preceding non-Parva (`1, 4, 7, 10, 13, 13`) within the same Paksha.
+     * - If a Parva tithi is astronomically *kṣaya*, it is promoted onto a sunrise day and any
+     *   compression is absorbed onto an earlier non-Parva slot in the same Paksha.
+     * - Non-Parva *kṣaya* tithis remain skipped in the sequence and are surfaced in [observanceNote].
      */
-    fun coversDaytimePradosh(
-        tithiStart: ZonedDateTime,
-        tithiEnd: ZonedDateTime,
-        sunrise: ZonedDateTime,
-        sunset: ZonedDateTime
-    ): Boolean =
-        tithiStart.isAfter(sunrise) &&
-            !tithiStart.isAfter(sunset) &&
-            !tithiEnd.isBefore(sunset)
-
-    /**
-     * Resolves whether a record should be highlighted in the UI for the active [mode].
-     *
-     * Uses the app's highlighted Parva set (`Sud 5`, `8`, `14`) in both modes; `Sud 15` (Poonam)
-     * and `Vad 30` (Amas) keep their scheduling priority inside [transformToBeTithi] without
-     * receiving the Parva star/banner highlight. In [TithiCalculationMode.BE_TITHI], duplicate
-     * highlights on Vriddhi 2nd days are suppressed.
-     */
-    fun isHighlightedForMode(record: PanchangDayRecord, mode: TithiCalculationMode): Boolean =
-        when (mode) {
-            TithiCalculationMode.UDAYA -> PanchangCalculator.isHighlightedTithi(record.jainTithi)
-            TithiCalculationMode.BE_TITHI ->
-                !record.isVriddhiSecondDay &&
-                    PanchangCalculator.isHighlightedTithi(record.jainTithi)
-        }
-
-    /**
-     * Pure, stateless mapping function transforming an ordered list of Udaya Tithi day records
-     * into Shwetambar Be-Tithi adjusted records.
-     *
-     * Rules applied per Paksha fortnight:
-     * 1. **Vriddhi deduplication:** On repeated consecutive tithis, anchor the primary Parva to
-     *    the first date and mark the second with [VRIDDHI_LABEL] and `isParva = false`.
-     * 2. **Kshay Parva separation & promotion:** Never allow two major Parvas (`8`, `14`, `15`, `30`)
-     *    to compress onto one date; separate them onto consecutive dates and absorb compression
-     *    onto an earlier Vriddhi slot or non-Parva pair within the same Paksha.
-     * 3. **Daytime / Pradosh alignment:** When a major Parva starts after sunrise and covers
-     *    afternoon/sunset on the preceding date (without colliding with another major Parva),
-     *    assign it to that current civil date and mark the following sunrise occurrence as Vriddhi.
-     *
-     * All original Udaya fields ([PanchangDayRecord.originalUdayaTithi], sunrise, sunset,
-     * tithiStart, tithiEnd, vsYear, kshayTithiRanges) are preserved intact.
-     */
-    fun transformToBeTithi(udayaDaysList: List<PanchangDayRecord>): List<PanchangDayRecord> {
+    fun transformToEkTithi(udayaDaysList: List<PanchangDayRecord>): List<PanchangDayRecord> {
         if (udayaDaysList.isEmpty()) return emptyList()
 
         val days = udayaDaysList
@@ -180,112 +176,139 @@ object BeTithiAdapter {
             .map { record ->
                 record.copy(
                     isParva = isMajorParva(record.tithiNumber),
-                    originalUdayaTithi = record.originalUdayaTithi
+                    originalUdayaTithi = record.originalUdayaTithi,
+                    observanceNote = record.observanceNote ?: nonParvaKshayNote(record)
                 )
             }
             .toMutableList()
 
-        // Pass 1: Vriddhi (repeated tithi across consecutive dates)
-        for (i in 1 until days.size) {
+        // Pass 1: Vriddhi handling (protect Parva tithis from doubling; mark non-Parva Vriddhi)
+        var i = 1
+        while (i < days.size) {
             val prev = days[i - 1]
             val curr = days[i]
             if (isConsecutive(prev, curr) && curr.tithiNumber == prev.tithiNumber) {
-                days[i] = curr.copy(
-                    isParva = false,
-                    isVriddhiSecondDay = true,
-                    secondaryTithiLabel = VRIDDHI_LABEL,
-                    observanceNote = "$VRIDDHI_LABEL: primary observance on ${prev.date.format(SHORT_DATE_FMT)}",
-                    isAdjustedForBeTithi = true
-                )
-            }
-        }
-
-        // Pass 2: Kshay Parva separation & promotion within each Paksha
-        for (i in days.indices) {
-            if (i + 1 >= days.size || !isConsecutive(days[i], days[i + 1])) continue
-            val host = days[i]
-            val parvaKshay = host.kshayTithiRanges.lastOrNull { isMajorParva(it.tithiIndex) } ?: continue
-
-            val hostIsParva = host.isParva
-            if (hostIsParva) {
-                // Collision of two major Parvas (e.g., Sud 14 + Kshay Sud 15, or Vad 14 + Kshay Vad 30).
-                // Separate them by shifting host's Parva (and preceding non-Parvas) 1 day earlier.
-                val vriddhiAbsorbIdx = findEarlierSamePakshaSlot(days, i) { idx ->
-                    days[idx].isVriddhiSecondDay && !days[idx].isParva
-                }
-                val nonParvaPairIdx = if (vriddhiAbsorbIdx == null) {
-                    findEarlierSamePakshaSlot(days, i) { idx ->
-                        idx + 1 <= i &&
-                            !days[idx].isParva &&
-                            !days[idx + 1].isParva &&
-                            samePaksha(days[idx], days[idx + 1])
+                if (isMajorParva(curr.tithiNumber)) {
+                    val nonParvaIdx = findEarlierSamePakshaSlot(days, i - 1) { idx ->
+                        !days[idx].isParva && !days[idx].isVriddhiSecondDay
                     }
-                } else {
-                    null
-                }
-                val fallbackNonParvaIdx = if (vriddhiAbsorbIdx == null && nonParvaPairIdx == null) {
-                    findEarlierSamePakshaSlot(days, i) { idx -> !days[idx].isParva }
-                } else {
-                    null
-                }
+                    if (nonParvaIdx != null) {
+                        val anchorNonParva = days[nonParvaIdx]
+                        val pairedPrevNumber = curr.tithiNumber - 1
+                        val missingPaired =
+                            curr.pakshaTithiNumber in setOf(2, 5, 8, 11, 14) &&
+                                anchorNonParva.tithiNumber < pairedPrevNumber
 
-                when {
-                    vriddhiAbsorbIdx != null -> {
-                        for (j in vriddhiAbsorbIdx until i) {
-                            val src = days[j + 1]
-                            days[j] = days[j].withAssignedTithi(
-                                monthName = src.monthName,
-                                paksha = src.paksha,
-                                tithiIndex = src.tithiNumber,
-                                tithiName = src.tithiName,
-                                isParva = src.isParva,
+                        // Shift intervening days (e.g. Sud 14 before repeated Sud 15) 1 day later
+                        // into the duplicated Parva slot [i-1], freeing [nonParvaIdx + 1].
+                        for (j in (i - 1) downTo (nonParvaIdx + 2)) {
+                            val src = days[j - 1]
+                            days[j] = days[j].withAssignedRecord(src)
+                        }
+
+                        if (missingPaired) {
+                            val pairedName = displayTithiToken(pairedPrevNumber)
+                            val pairedPaksha = pakshaForIndex(pairedPrevNumber)
+                            days[nonParvaIdx + 1] = days[nonParvaIdx + 1].withAssignedTithi(
+                                monthName = curr.monthName,
+                                paksha = pairedPaksha,
+                                tithiIndex = pairedPrevNumber,
+                                tithiName = pairedName,
+                                isParva = false,
                                 isVriddhiSecondDay = false,
                                 secondaryTithiLabel = null,
-                                observanceNote = if (src.isParva) {
-                                    "Shifted earlier to keep ${src.shortLabel} and ${parvaKshay.shortLabel} separate"
-                                } else {
-                                    "Shifted earlier for Be-Tithi alignment"
-                                }
+                                observanceNote = "Ek-Tithi: ${curr.shortLabel} kept single by restoring $pairedPaksha $pairedName",
+                                tithiStart = anchorNonParva.tithiEnd,
+                                tithiEnd = prev.tithiStart
+                            )
+                        } else {
+                            days[nonParvaIdx + 1] = days[nonParvaIdx + 1].withAssignedTithi(
+                                monthName = anchorNonParva.monthName,
+                                paksha = anchorNonParva.paksha,
+                                tithiIndex = anchorNonParva.tithiNumber,
+                                tithiName = anchorNonParva.tithiName,
+                                isParva = false,
+                                isVriddhiSecondDay = true,
+                                secondaryTithiLabel = "$VRIDDHI_LABEL (Day 2 of 2)",
+                                observanceNote = "Ek-Tithi: Vriddhi shifted to ${anchorNonParva.shortLabel} so ${curr.shortLabel} is not doubled",
+                                tithiStart = anchorNonParva.tithiStart,
+                                tithiEnd = anchorNonParva.tithiEnd
                             )
                         }
-                        days[i] = days[i].withAssignedTithi(
-                            monthName = parvaKshay.monthName,
-                            paksha = parvaKshay.paksha,
-                            tithiIndex = parvaKshay.tithiIndex,
-                            tithiName = parvaKshay.tithiName,
+                        days[i] = curr.copy(
                             isParva = true,
                             isVriddhiSecondDay = false,
-                            secondaryTithiLabel = null,
-                            observanceNote = "Kshay ${parvaKshay.shortLabel} separated onto ${days[i].date.format(SHORT_DATE_FMT)} (starts ${formatTime(parvaKshay.start)})"
-                        )
-                    }
-
-                    nonParvaPairIdx != null -> {
-                        val base = days[nonParvaPairIdx]
-                        val absorbed = days[nonParvaPairIdx + 1]
-                        days[nonParvaPairIdx] = base.copy(
-                            secondaryTithiLabel = appendSecondary(base.secondaryTithiLabel, absorbed.shortLabel),
-                            observanceNote = "Be-Tithi: ${base.shortLabel}–${absorbed.shortLabel} combined to separate ${host.shortLabel} and ${parvaKshay.shortLabel}",
+                            observanceNote = "Ek-Tithi: primary ${curr.shortLabel} observance",
                             isAdjustedForBeTithi = true
                         )
-                        for (j in (nonParvaPairIdx + 1) until i) {
-                            val src = days[j + 1]
-                            days[j] = days[j].withAssignedTithi(
-                                monthName = src.monthName,
-                                paksha = src.paksha,
-                                tithiIndex = src.tithiNumber,
-                                tithiName = src.tithiName,
-                                isParva = src.isParva,
-                                isVriddhiSecondDay = false,
-                                secondaryTithiLabel = null,
-                                observanceNote = if (src.isParva) {
-                                    "Shifted earlier to keep ${src.shortLabel} and ${parvaKshay.shortLabel} separate"
-                                } else {
-                                    "Shifted earlier for Be-Tithi alignment"
-                                }
-                            )
-                        }
-                        days[i] = days[i].withAssignedTithi(
+                    } else {
+                        // Fallback only if no earlier same-Paksha non-Parva exists in window
+                        days[i] = curr.copy(
+                            isParva = false,
+                            isVriddhiSecondDay = true,
+                            secondaryTithiLabel = "$VRIDDHI_LABEL (Day 2 of 2)",
+                            observanceNote = "Vriddhi: primary observance on ${prev.date.format(SHORT_DATE_FMT)}",
+                            isAdjustedForBeTithi = true
+                        )
+                    }
+                } else {
+                    days[i] = curr.copy(
+                        isParva = false,
+                        isVriddhiSecondDay = true,
+                        secondaryTithiLabel = "$VRIDDHI_LABEL (Day 2 of 2)",
+                        observanceNote = "Vriddhi: continued from ${prev.date.format(SHORT_DATE_FMT)}",
+                        isAdjustedForBeTithi = true
+                    )
+                }
+            }
+            i++
+        }
+
+        // Pass 2: Kshay Parva protection (2, 5, 8, 11, 14, 15, 30)
+        for (idx in days.indices) {
+            if (idx + 1 >= days.size || !isConsecutive(days[idx], days[idx + 1])) continue
+            val host = days[idx]
+            val parvaKshay = host.kshayTithiRanges.lastOrNull { isMajorParva(it.tithiIndex) } ?: continue
+
+            if (host.isParva) {
+                val vriddhiAbsorbIdx = findEarlierSamePakshaSlot(days, idx) { slot ->
+                    days[slot].isVriddhiSecondDay && !days[slot].isParva
+                }
+                val cleanPairIdx = if (vriddhiAbsorbIdx == null) {
+                    findEarlierSamePakshaSlot(days, idx) { slot ->
+                        slot + 1 <= idx &&
+                            !days[slot].isParva &&
+                            !days[slot + 1].isParva &&
+                            days[slot].secondaryTithiLabel == null &&
+                            days[slot + 1].secondaryTithiLabel == null &&
+                            samePaksha(days[slot], days[slot + 1])
+                    }
+                } else {
+                    null
+                }
+                val anyPairIdx = if (vriddhiAbsorbIdx == null && cleanPairIdx == null) {
+                    findEarlierSamePakshaSlot(days, idx) { slot ->
+                        slot + 1 <= idx &&
+                            !days[slot].isParva &&
+                            !days[slot + 1].isParva &&
+                            samePaksha(days[slot], days[slot + 1])
+                    }
+                } else {
+                    null
+                }
+                val fallbackNonParvaIdx = if (vriddhiAbsorbIdx == null && cleanPairIdx == null && anyPairIdx == null) {
+                    findEarlierSamePakshaSlot(days, idx) { slot ->
+                        !days[slot].isParva && days[slot].secondaryTithiLabel == null
+                    } ?: findEarlierSamePakshaSlot(days, idx) { slot -> !days[slot].isParva }
+                } else {
+                    null
+                }
+
+                val pairIdx = cleanPairIdx ?: anyPairIdx
+                when {
+                    vriddhiAbsorbIdx != null -> {
+                        shiftBlockEarlier(days, vriddhiAbsorbIdx, idx, parvaKshay.shortLabel)
+                        days[idx] = days[idx].withAssignedTithi(
                             monthName = parvaKshay.monthName,
                             paksha = parvaKshay.paksha,
                             tithiIndex = parvaKshay.tithiIndex,
@@ -293,7 +316,32 @@ object BeTithiAdapter {
                             isParva = true,
                             isVriddhiSecondDay = false,
                             secondaryTithiLabel = null,
-                            observanceNote = "Kshay ${parvaKshay.shortLabel} separated onto ${days[i].date.format(SHORT_DATE_FMT)} (starts ${formatTime(parvaKshay.start)})"
+                            observanceNote = "Ek-Tithi: Kshay ${parvaKshay.shortLabel} preserved (${formatTime(parvaKshay.start)} – ${formatTime(parvaKshay.end)})",
+                            tithiStart = parvaKshay.start,
+                            tithiEnd = parvaKshay.end
+                        )
+                    }
+
+                    pairIdx != null -> {
+                        val base = days[pairIdx]
+                        val absorbed = days[pairIdx + 1]
+                        days[pairIdx] = base.copy(
+                            secondaryTithiLabel = appendSecondary(base.secondaryTithiLabel, absorbed.shortLabel),
+                            observanceNote = "Ek-Tithi: ${base.shortLabel} & ${absorbed.shortLabel} combined to preserve ${host.shortLabel} and ${parvaKshay.shortLabel}",
+                            isAdjustedForBeTithi = true
+                        )
+                        shiftBlockEarlier(days, pairIdx + 1, idx, parvaKshay.shortLabel)
+                        days[idx] = days[idx].withAssignedTithi(
+                            monthName = parvaKshay.monthName,
+                            paksha = parvaKshay.paksha,
+                            tithiIndex = parvaKshay.tithiIndex,
+                            tithiName = parvaKshay.tithiName,
+                            isParva = true,
+                            isVriddhiSecondDay = false,
+                            secondaryTithiLabel = null,
+                            observanceNote = "Ek-Tithi: Kshay ${parvaKshay.shortLabel} preserved (${formatTime(parvaKshay.start)} – ${formatTime(parvaKshay.end)})",
+                            tithiStart = parvaKshay.start,
+                            tithiEnd = parvaKshay.end
                         )
                     }
 
@@ -309,29 +357,19 @@ object BeTithiAdapter {
                                 isParva = true,
                                 isVriddhiSecondDay = false,
                                 secondaryTithiLabel = appendSecondary(base.secondaryTithiLabel, base.shortLabel),
-                                observanceNote = "Be-Tithi: ${nextSrc.shortLabel} shifted earlier (${base.shortLabel} secondary) to separate ${parvaKshay.shortLabel}"
+                                observanceNote = "Ek-Tithi: ${nextSrc.shortLabel} shifted earlier (${base.shortLabel} secondary) to preserve ${parvaKshay.shortLabel}",
+                                tithiStart = nextSrc.tithiStart,
+                                tithiEnd = nextSrc.tithiEnd
                             )
                         } else {
                             days[fallbackNonParvaIdx] = base.copy(
                                 secondaryTithiLabel = appendSecondary(base.secondaryTithiLabel, nextSrc.shortLabel),
-                                observanceNote = "Be-Tithi: combined to separate ${host.shortLabel} and ${parvaKshay.shortLabel}",
+                                observanceNote = "Ek-Tithi: combined to preserve ${host.shortLabel} and ${parvaKshay.shortLabel}",
                                 isAdjustedForBeTithi = true
                             )
                         }
-                        for (j in (fallbackNonParvaIdx + 1) until i) {
-                            val src = days[j + 1]
-                            days[j] = days[j].withAssignedTithi(
-                                monthName = src.monthName,
-                                paksha = src.paksha,
-                                tithiIndex = src.tithiNumber,
-                                tithiName = src.tithiName,
-                                isParva = src.isParva,
-                                isVriddhiSecondDay = false,
-                                secondaryTithiLabel = null,
-                                observanceNote = "Shifted earlier for Be-Tithi Parva separation"
-                            )
-                        }
-                        days[i] = days[i].withAssignedTithi(
+                        shiftBlockEarlier(days, fallbackNonParvaIdx + 1, idx, parvaKshay.shortLabel)
+                        days[idx] = days[idx].withAssignedTithi(
                             monthName = parvaKshay.monthName,
                             paksha = parvaKshay.paksha,
                             tithiIndex = parvaKshay.tithiIndex,
@@ -339,20 +377,31 @@ object BeTithiAdapter {
                             isParva = true,
                             isVriddhiSecondDay = false,
                             secondaryTithiLabel = null,
-                            observanceNote = "Kshay ${parvaKshay.shortLabel} separated onto ${days[i].date.format(SHORT_DATE_FMT)}"
+                            observanceNote = "Ek-Tithi: Kshay ${parvaKshay.shortLabel} preserved (${formatTime(parvaKshay.start)} – ${formatTime(parvaKshay.end)})",
+                            tithiStart = parvaKshay.start,
+                            tithiEnd = parvaKshay.end
+                        )
+                    }
+
+                    else -> {
+                        days[idx] = host.copy(
+                            secondaryTithiLabel = appendSecondary(host.secondaryTithiLabel, "Kshay ${parvaKshay.shortLabel}"),
+                            observanceNote = "Ek-Tithi: ${host.shortLabel} with Kshay ${parvaKshay.shortLabel} (${formatTime(parvaKshay.start)} – ${formatTime(parvaKshay.end)})",
+                            isAdjustedForBeTithi = true,
+                            hasHighlightedKshayParva = host.hasHighlightedKshayParva || isHighlightedParvaIndex(parvaKshay.tithiIndex)
                         )
                     }
                 }
             } else {
-                // Non-Parva host day + Kshay major Parva (e.g., Sud 7 + Kshay Sud 8, or Sud 13 + Kshay Sud 14).
+                // Non-Parva host day + Kshay Parva (e.g., Sud 7 + Kshay Sud 8, or Sud 13 + Kshay Sud 14)
                 val displaced = host
                 var absorbedIntoPrev = false
-                if (!displaced.isVriddhiSecondDay && i > 0 && isConsecutive(days[i - 1], displaced) &&
-                    samePaksha(days[i - 1], displaced) && !days[i - 1].isParva
+                if (!displaced.isVriddhiSecondDay && idx > 0 && isConsecutive(days[idx - 1], displaced) &&
+                    samePaksha(days[idx - 1], displaced) && !days[idx - 1].isParva
                 ) {
-                    val prev = days[i - 1]
+                    val prev = days[idx - 1]
                     if (prev.isVriddhiSecondDay) {
-                        days[i - 1] = prev.withAssignedTithi(
+                        days[idx - 1] = prev.withAssignedTithi(
                             monthName = displaced.monthName,
                             paksha = displaced.paksha,
                             tithiIndex = displaced.tithiNumber,
@@ -360,99 +409,174 @@ object BeTithiAdapter {
                             isParva = false,
                             isVriddhiSecondDay = false,
                             secondaryTithiLabel = null,
-                            observanceNote = "Shifted earlier for Kshay ${parvaKshay.shortLabel}"
+                            observanceNote = "Ek-Tithi: shifted earlier to preserve Kshay ${parvaKshay.shortLabel}",
+                            tithiStart = displaced.tithiStart,
+                            tithiEnd = displaced.tithiEnd
                         )
                         absorbedIntoPrev = true
                     } else if (prev.secondaryTithiLabel == null) {
-                        days[i - 1] = prev.copy(
+                        days[idx - 1] = prev.copy(
                             secondaryTithiLabel = displaced.shortLabel,
-                            observanceNote = "Be-Tithi: ${prev.shortLabel}–${displaced.shortLabel} combined for Kshay ${parvaKshay.shortLabel}",
+                            observanceNote = "Ek-Tithi: ${prev.shortLabel} & ${displaced.shortLabel} combined to preserve Kshay ${parvaKshay.shortLabel}",
                             isAdjustedForBeTithi = true
                         )
                         absorbedIntoPrev = true
                     }
                 }
 
-                val hostSecondary = if (!absorbedIntoPrev && !displaced.isVriddhiSecondDay) {
-                    appendSecondary(host.secondaryTithiLabel, displaced.shortLabel)
-                } else {
-                    null
+                val preservedHostSecondary = when {
+                    absorbedIntoPrev -> host.secondaryTithiLabel
+                    !displaced.isVriddhiSecondDay -> appendSecondary(host.secondaryTithiLabel, displaced.shortLabel)
+                    else -> host.secondaryTithiLabel
                 }
-                days[i] = host.withAssignedTithi(
+                days[idx] = host.withAssignedTithi(
                     monthName = parvaKshay.monthName,
                     paksha = parvaKshay.paksha,
                     tithiIndex = parvaKshay.tithiIndex,
                     tithiName = parvaKshay.tithiName,
                     isParva = true,
                     isVriddhiSecondDay = false,
-                    secondaryTithiLabel = hostSecondary,
-                    observanceNote = "Kshay ${parvaKshay.shortLabel} assigned to ${host.date.format(SHORT_DATE_FMT)} (starts ${formatTime(parvaKshay.start)})"
-                )
-            }
-        }
-
-        // Pass 3: Daytime / Pradosh alignment for non-Kshay major Parvas
-        for (i in 0 until days.lastIndex) {
-            val curr = days[i]
-            val next = days[i + 1]
-            if (!isConsecutive(curr, next)) continue
-            if (!next.isParva || next.isVriddhiSecondDay || next.isAdjustedForBeTithi) continue
-            if (curr.isParva) continue
-
-            if (coversDaytimePradosh(next.tithiStart, next.tithiEnd, curr.sunrise, curr.sunset)) {
-                var absorbedIntoPrev = false
-                if (!curr.isVriddhiSecondDay && i > 0 && isConsecutive(days[i - 1], curr) &&
-                    samePaksha(days[i - 1], curr) && !days[i - 1].isParva
-                ) {
-                    val prev = days[i - 1]
-                    if (prev.isVriddhiSecondDay) {
-                        days[i - 1] = prev.withAssignedTithi(
-                            monthName = curr.monthName,
-                            paksha = curr.paksha,
-                            tithiIndex = curr.tithiNumber,
-                            tithiName = curr.tithiName,
-                            isParva = false,
-                            isVriddhiSecondDay = false,
-                            secondaryTithiLabel = null,
-                            observanceNote = "Shifted earlier for Pradosh ${next.shortLabel}"
-                        )
-                        absorbedIntoPrev = true
-                    } else if (prev.secondaryTithiLabel == null) {
-                        days[i - 1] = prev.copy(
-                            secondaryTithiLabel = curr.shortLabel,
-                            observanceNote = "Be-Tithi: ${prev.shortLabel}–${curr.shortLabel} combined for Pradosh ${next.shortLabel}",
-                            isAdjustedForBeTithi = true
-                        )
-                        absorbedIntoPrev = true
-                    }
-                }
-
-                val currSecondary = if (!absorbedIntoPrev && !curr.isVriddhiSecondDay) {
-                    appendSecondary(curr.secondaryTithiLabel, curr.shortLabel)
-                } else {
-                    null
-                }
-                days[i] = curr.withAssignedTithi(
-                    monthName = next.monthName,
-                    paksha = next.paksha,
-                    tithiIndex = next.tithiNumber,
-                    tithiName = next.tithiName,
-                    isParva = true,
-                    isVriddhiSecondDay = false,
-                    secondaryTithiLabel = currSecondary,
-                    observanceNote = "Pradosh-aligned: ${next.shortLabel} starts ${formatTime(next.tithiStart)}"
-                )
-                days[i + 1] = next.copy(
-                    isParva = false,
-                    isVriddhiSecondDay = true,
-                    secondaryTithiLabel = VRIDDHI_LABEL,
-                    observanceNote = "$VRIDDHI_LABEL: primary observance on ${curr.date.format(SHORT_DATE_FMT)}",
-                    isAdjustedForBeTithi = true
+                    secondaryTithiLabel = preservedHostSecondary,
+                    observanceNote = "Ek-Tithi: Kshay ${parvaKshay.shortLabel} preserved (${formatTime(parvaKshay.start)} – ${formatTime(parvaKshay.end)})",
+                    tithiStart = parvaKshay.start,
+                    tithiEnd = parvaKshay.end
                 )
             }
         }
 
         return days.toList()
+    }
+
+    /**
+     * Transforms astronomical Udaya Tithi records into **Shwetambar Be-Tithi** (*Rāmachandrasūri*):
+     * - Strictly anchored to local sunrise (*Sūryodaya*); single-sunrise Parvas never shift backward.
+     * - Accepts *Vṛddhi* (a tithi spanning two sunrises): both days keep the tithi, with the **second
+     *   (*uttara*)** day primary (`vṛddhau kāryā tathottarā`) and the first day marked secondary.
+     * - Accepts *Kṣaya* Parvas: under *kṣaye pūrvā tithiḥ kāryā*, a Kṣaya Parva is observed on the
+     *   **preceding (*pūrva*)** sunrise day (surfaced via [secondaryTithiLabel] and [observanceNote]).
+     */
+    fun transformToBeTithi(udayaDaysList: List<PanchangDayRecord>): List<PanchangDayRecord> {
+        if (udayaDaysList.isEmpty()) return emptyList()
+
+        val days = udayaDaysList
+            .sortedBy { it.date }
+            .map { record ->
+                record.copy(
+                    isParva = isMajorParva(record.tithiNumber),
+                    originalUdayaTithi = record.originalUdayaTithi,
+                    observanceNote = record.observanceNote ?: nonParvaKshayNote(record)
+                )
+            }
+            .toMutableList()
+
+        // Pass 1: Vriddhi (Vriddhau Uttara — 2nd sunrise day is primary; 1st sunrise day is secondary)
+        for (i in 1 until days.size) {
+            val prev = days[i - 1]
+            val curr = days[i]
+            if (isConsecutive(prev, curr) && curr.tithiNumber == prev.tithiNumber) {
+                days[i - 1] = prev.copy(
+                    isParva = false,
+                    isVriddhiSecondDay = true,
+                    secondaryTithiLabel = "$VRIDDHI_LABEL (Day 1 of 2)",
+                    observanceNote = "Be-Tithi Vriddhi (Day 1 of 2): primary observance on ${curr.date.format(SHORT_DATE_FMT)} (Vriddhau Uttara)",
+                    isAdjustedForBeTithi = true
+                )
+                days[i] = curr.copy(
+                    isParva = isMajorParva(curr.tithiNumber),
+                    isVriddhiSecondDay = false,
+                    secondaryTithiLabel = "$VRIDDHI_LABEL (Day 2 of 2)",
+                    observanceNote = "Be-Tithi Vriddhi (Day 2 of 2): primary observance (Vriddhau Uttara)",
+                    isAdjustedForBeTithi = true
+                )
+            }
+        }
+
+        // Pass 2: Kshay Parvas (Kshaye Purva — attach observance to the preceding sunrise day)
+        for (i in days.indices) {
+            val host = days[i]
+            val parvaKshays = host.kshayTithiRanges.filter { isMajorParva(it.tithiIndex) }
+            if (parvaKshays.isEmpty()) continue
+
+            var updatedSecondary = host.secondaryTithiLabel
+            var hasHighlighted = host.hasHighlightedKshayParva
+            val notes = mutableListOf<String>()
+            host.observanceNote?.let { notes.add(it) }
+
+            for (kshay in parvaKshays) {
+                updatedSecondary = appendSecondary(updatedSecondary, "Kshay ${kshay.shortLabel}")
+                if (isHighlightedParvaIndex(kshay.tithiIndex)) {
+                    hasHighlighted = true
+                }
+                notes.add(
+                    "Kshaye Purva: ${kshay.shortLabel} (${formatTime(kshay.start)} – ${formatTime(kshay.end)}) observed with ${host.shortLabel}"
+                )
+            }
+
+            days[i] = host.copy(
+                isParva = true,
+                secondaryTithiLabel = updatedSecondary,
+                observanceNote = notes.distinct().joinToString("\n"),
+                isAdjustedForBeTithi = true,
+                hasHighlightedKshayParva = hasHighlighted
+            )
+        }
+
+        return days.toList()
+    }
+
+    private fun shiftBlockEarlier(
+        days: MutableList<PanchangDayRecord>,
+        startIdx: Int,
+        endIdxExclusive: Int,
+        kshayParvaShortLabel: String
+    ) {
+        for (j in startIdx until endIdxExclusive) {
+            val src = days[j + 1]
+            days[j] = days[j].withAssignedTithi(
+                monthName = src.monthName,
+                paksha = src.paksha,
+                tithiIndex = src.tithiNumber,
+                tithiName = src.tithiName,
+                isParva = src.isParva,
+                isVriddhiSecondDay = false,
+                secondaryTithiLabel = null,
+                observanceNote = if (src.isParva) {
+                    "Ek-Tithi: shifted earlier to keep ${src.shortLabel} and $kshayParvaShortLabel separate"
+                } else {
+                    "Ek-Tithi: shifted earlier for Parva protection"
+                },
+                tithiStart = src.tithiStart,
+                tithiEnd = src.tithiEnd
+            )
+        }
+    }
+
+    private fun PanchangDayRecord.withAssignedRecord(src: PanchangDayRecord): PanchangDayRecord =
+        withAssignedTithi(
+            monthName = src.monthName,
+            paksha = src.paksha,
+            tithiIndex = src.tithiNumber,
+            tithiName = src.tithiName,
+            isParva = src.isParva,
+            isVriddhiSecondDay = src.isVriddhiSecondDay,
+            secondaryTithiLabel = src.secondaryTithiLabel,
+            observanceNote = src.observanceNote,
+            tithiStart = src.tithiStart,
+            tithiEnd = src.tithiEnd
+        )
+
+    private fun isHighlightedParvaIndex(tithiIndex: Int): Boolean {
+        val normalized = ((tithiIndex - 1) % 30 + 30) % 30 + 1
+        val pt = pakshaTithiNumber(normalized)
+        return normalized == 5 || pt == 8 || pt == 14
+    }
+
+    private fun nonParvaKshayNote(record: PanchangDayRecord): String? {
+        val nonParvaKshays = record.kshayTithiRanges.filterNot { isMajorParva(it.tithiIndex) }
+        if (nonParvaKshays.isEmpty()) return null
+        return nonParvaKshays.joinToString("\n") { span ->
+            "Kshay Tithi: ${span.fullLabel} (${formatTime(span.start)} – ${formatTime(span.end)})"
+        }
     }
 
     private fun isConsecutive(a: PanchangDayRecord, b: PanchangDayRecord): Boolean =
@@ -496,13 +620,17 @@ object BeTithiAdapter {
         isParva: Boolean,
         isVriddhiSecondDay: Boolean,
         secondaryTithiLabel: String?,
-        observanceNote: String?
+        observanceNote: String?,
+        tithiStart: ZonedDateTime = this.tithiStart,
+        tithiEnd: ZonedDateTime = this.tithiEnd
     ): PanchangDayRecord = copy(
         jainTithi = "$monthName $paksha $tithiName",
         monthName = monthName,
         paksha = paksha,
         tithiNumber = tithiIndex,
         tithiName = tithiName,
+        tithiStart = tithiStart,
+        tithiEnd = tithiEnd,
         isParva = isParva,
         isVriddhiSecondDay = isVriddhiSecondDay,
         secondaryTithiLabel = secondaryTithiLabel,

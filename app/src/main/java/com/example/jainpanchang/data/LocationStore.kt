@@ -168,9 +168,9 @@ object WidgetLocationCache {
         return try {
             withTimeoutOrNull(DATASTORE_TIMEOUT_MS) {
                 LocationStore(context).tithiCalculationModeFlow.first()
-            } ?: TithiCalculationMode.UDAYA
+            } ?: TithiCalculationMode.EK_TITHI
         } catch (_: Exception) {
-            TithiCalculationMode.UDAYA
+            TithiCalculationMode.EK_TITHI
         }
     }
 

@@ -73,7 +73,7 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
     private val _isSettingsOpen = MutableStateFlow(false)
     val isSettingsOpen: StateFlow<Boolean> = _isSettingsOpen.asStateFlow()
 
-    private val _tithiCalculationMode = MutableStateFlow(TithiCalculationMode.UDAYA)
+    private val _tithiCalculationMode = MutableStateFlow(TithiCalculationMode.EK_TITHI)
     val tithiCalculationMode: StateFlow<TithiCalculationMode> = _tithiCalculationMode.asStateFlow()
 
     val savedCustomLocations: StateFlow<List<UserLocation>> = locationStore.customLocationsFlow
@@ -115,7 +115,11 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         _todayDate,
         _tithiCalculationMode
     ) { monthDate, location, today, mode ->
-        calculateCalendarDays(monthDate, location, today, mode)
+        Triple(monthDate, location, today to mode)
+    }.mapLatest { (monthDate, location, todayMode) ->
+        withContext(Dispatchers.Default) {
+            calculateCalendarDays(monthDate, location, todayMode.first, todayMode.second)
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -129,16 +133,20 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         _detailsRefreshTick,
         _tithiCalculationMode
     ) { date, location, _, mode ->
-        val zoneId = PanchangCalculator.zoneId(location.timezone)
-        val nowOverride = nowProvider?.invoke(zoneId)
-        PanchangCalculator.calculateDayDetails(
-            date = date,
-            latitude = location.latitude,
-            longitude = location.longitude,
-            timezone = location.timezone,
-            nowOverride = nowOverride,
-            calculationMode = mode
-        )
+        Triple(date, location, mode)
+    }.mapLatest { (date, location, mode) ->
+        withContext(Dispatchers.Default) {
+            val zoneId = PanchangCalculator.zoneId(location.timezone)
+            val nowOverride = nowProvider?.invoke(zoneId)
+            PanchangCalculator.calculateDayDetails(
+                date = date,
+                latitude = location.latitude,
+                longitude = location.longitude,
+                timezone = location.timezone,
+                nowOverride = nowOverride,
+                calculationMode = mode
+            )
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -296,26 +304,6 @@ class PanchangViewModel(application: Application) : AndroidViewModel(application
         mode: TithiCalculationMode = _tithiCalculationMode.value
     ): List<CalendarDay> {
         val gridDates = GridDates.gridDatesForMonth(monthDate.withDayOfMonth(1))
-        if (mode == TithiCalculationMode.UDAYA) {
-            return gridDates.map { date ->
-                val panchang = PanchangCalculator.calculate(
-                    date = date,
-                    latitude = location.latitude,
-                    longitude = location.longitude,
-                    timezone = location.timezone,
-                    useCache = true,
-                )
-                val tithi = panchang.jainTithi
-                CalendarDay(
-                    date = date,
-                    isCurrentMonth = date.month == monthDate.month && date.year == monthDate.year,
-                    isToday = date == today,
-                    tithiString = tithi,
-                    isHighlightedTithi = PanchangCalculator.isHighlightedTithi(tithi),
-                )
-            }
-        }
-
         val records = PanchangCalculator.calculateGridForMode(
             dates = gridDates,
             latitude = location.latitude,

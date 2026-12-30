@@ -331,4 +331,41 @@ class TithiAstronomyTest {
             )
         }
     }
+
+    @Test
+    fun `sunset, tithi start-end bounds, and new moon search match DrikPanchang reference`() {
+        val ist = bengaluru.zoneId()
+        val dec30 = LocalDate.of(2026, 12, 30)
+
+        val sunsetUtc = SolarPosition.computeSunsetUtc(dec30, bengaluru.latitudeDeg, bengaluru.longitudeDeg)
+        assertNotNull(sunsetUtc)
+        val sunsetLocal = ZonedDateTime.ofInstant(sunsetUtc, ist)
+        val sunsetDiffSec = abs(Duration.between(ZonedDateTime.of(dec30, LocalTime.of(18, 3), ist), sunsetLocal).seconds)
+        assertTrue("Bengaluru Dec 30 sunset diff ${sunsetDiffSec}s > 120s", sunsetDiffSec <= 120L)
+
+        // Dec 30, 2026 sunrise is Vad 7 (tithiNumber = 22), ending ~12:37 PM IST
+        val sunriseUtc = SolarPosition.computeSunriseUtc(dec30, bengaluru.latitudeDeg, bengaluru.longitudeDeg)!!
+        assertEquals(22, TithiAstronomy.tithiNumberAt(sunriseUtc))
+        val endVad7 = TithiAstronomy.findTithiEndInstant(sunriseUtc, 22)
+        val endVad7Local = ZonedDateTime.ofInstant(endVad7, ist)
+        val expectedVad7End = ZonedDateTime.of(dec30, LocalTime.of(12, 37), ist)
+        assertTrue(
+            "Vad 7 end mismatch: $endVad7Local vs $expectedVad7End",
+            abs(Duration.between(expectedVad7End, endVad7Local).seconds) <= 120L
+        )
+
+        // Preceding New Moon before Dec 30 is Dec 9, 2026 ~00:52 UTC (06:22 IST)
+        val prevNm = TithiAstronomy.findPrecedingNewMoon(sunriseUtc)
+        val expectedDec9Nm = Instant.parse("2026-12-09T00:52:00Z")
+        assertTrue(
+            "Dec 9 New Moon mismatch: $prevNm vs $expectedDec9Nm",
+            abs(Duration.between(expectedDec9Nm, prevNm).seconds) <= 120L
+        )
+        val nextNm = TithiAstronomy.findNextNewMoon(prevNm)
+        val expectedJan7Nm = Instant.parse("2027-01-07T20:24:00Z")
+        assertTrue(
+            "Jan 7 New Moon mismatch: $nextNm vs $expectedJan7Nm",
+            abs(Duration.between(expectedJan7Nm, nextNm).seconds) <= 120L
+        )
+    }
 }

@@ -12,9 +12,10 @@ class MainScreenViewModelTest {
 
   @Test
   fun testHighlightedTithis() {
-    // Sud 5 should be highlighted
+    // Sud 5 should be highlighted (including Adhik months)
     assertTrue(PanchangCalculator.isHighlightedTithi("Jeth Sud 5"))
     assertTrue(PanchangCalculator.isHighlightedTithi("Vaishakh Sud 5"))
+    assertTrue(PanchangCalculator.isHighlightedTithi("Adhik Jeth Sud 5"))
 
     // Vad/Sud 8 should be highlighted
     assertTrue(PanchangCalculator.isHighlightedTithi("Kartak Vad 8"))
@@ -28,6 +29,8 @@ class MainScreenViewModelTest {
     assertFalse(PanchangCalculator.isHighlightedTithi("Jeth Sud 1"))
     assertFalse(PanchangCalculator.isHighlightedTithi("Ashadh Vad 11"))
     assertFalse(PanchangCalculator.isHighlightedTithi("Posh Sud 2"))
+    assertFalse(PanchangCalculator.isHighlightedTithi("Jeth Sud 15"))
+    assertFalse(PanchangCalculator.isHighlightedTithi("Jeth Vad 30"))
   }
 
   @Test

@@ -68,7 +68,7 @@ internal data class WidgetSnapshot(
     val cityName: String,
     val isHighlighted: Boolean,
     val failed: Boolean = false,
-    val tithiMode: TithiCalculationMode = TithiCalculationMode.UDAYA,
+    val tithiMode: TithiCalculationMode = TithiCalculationMode.EK_TITHI,
     val secondaryTithiLabel: String? = null,
     val isVriddhiSecondDay: Boolean = false,
 )
@@ -135,15 +135,6 @@ object PanchangWidgetUpdater {
             longitude = location.longitude,
             timezone = location.timezone,
         )
-
-        if (mode == TithiCalculationMode.UDAYA) {
-            return WidgetSnapshot(
-                result = baseResult,
-                cityName = location.cityName,
-                isHighlighted = PanchangCalculator.isHighlightedTithi(baseResult.jainTithi),
-                tithiMode = mode,
-            )
-        }
 
         val adjusted = PanchangCalculator.calculateForMode(
             date = today,
@@ -236,14 +227,7 @@ private fun widgetErrorSnapshot(
 internal fun PanchangWidgetContent(snapshot: WidgetSnapshot) {
     val size = LocalSize.current
     val result = snapshot.result
-    val tithiDisplay = run {
-        val parts = result.jainTithi.split(" ")
-        if (parts.size >= 3) {
-            Triple(parts[0], parts[1], parts.subList(2, parts.size).joinToString(" "))
-        } else {
-            Triple("", "", result.jainTithi)
-        }
-    }
+    val tithiDisplay = PanchangCalculator.parseTithiDisplayParts(result.jainTithi)
 
     // Adaptive font sizes based on widget width
     val dateFontSize = if (size.width < 150.dp) 12.sp else 14.sp
